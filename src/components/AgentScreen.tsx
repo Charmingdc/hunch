@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useHunch } from "../state/HunchContext";
+import { effectiveMode, hasAnyKey, usesOwnKeys } from "../lib/aiConfig";
 import { IconSend } from "./Icons";
 
 const SUGGESTIONS = [
@@ -10,7 +11,17 @@ const SUGGESTIONS = [
 ];
 
 export function AgentScreen() {
-  const { prefs, updatePrefs, messages, thinking, sendMessage, discoveries, setScreen, aiReady, prefs: p } = useHunch();
+  const { prefs, keys, updatePrefs, messages, thinking, sendMessage, discoveries, setScreen, freeAi, prefs: p } = useHunch();
+  const mode = effectiveMode(prefs, keys);
+  const ownKeys = usesOwnKeys(prefs, keys);
+  const anyKeySaved = hasAnyKey(keys);
+
+  /** Subtle mode switch: own keys <-> free mode. Saved keys are kept either way. */
+  const toggleMode = () => {
+    if (ownKeys) updatePrefs({ byok: false });
+    else if (anyKeySaved) updatePrefs({ byok: true });
+    else setScreen("settings");
+  };
   const [input, setInput] = useState("");
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(prefs.agentName);
@@ -176,11 +187,29 @@ export function AgentScreen() {
           </button>
         </form>
         <div className="composer-hint">
-          {aiReady
-            ? `AI: ${prefs.aiProvider === "groq" ? prefs.groqModel : prefs.geminiModel}${prefs.byok ? " · BYOK" : " · free mode"}`
-            : "AI not connected · add a free key in Settings"}
+          <button
+            type="button"
+            className={`mode-chip ${ownKeys ? "mode-chip-own" : ""}`}
+            onClick={toggleMode}
+            title={
+              ownKeys
+                ? "Using your saved keys and their provider limits. Tap to switch to free mode. Your keys stay saved."
+                : anyKeySaved
+                  ? "Using free mode with Hunch's shared key and public sources. Tap to switch to your saved keys."
+                  : "Using free mode with Hunch's shared key and public sources. Tap to add your own keys."
+            }
+          >
+            {ownKeys ? "Your keys" : "Free mode"}
+          </button>
+          <span>
+            {mode.ai === "byok"
+              ? `AI: ${prefs.aiProvider === "groq" ? prefs.groqModel : prefs.geminiModel}`
+              : freeAi?.configured === false
+                ? "Free AI not set up on this server · add a key in Settings"
+                : "AI: shared free key"}
+          </span>
           <span className="hint-dot">·</span>
-          Swipe left for discoveries
+          <span>Swipe left for discoveries</span>
         </div>
       </div>
     </section>

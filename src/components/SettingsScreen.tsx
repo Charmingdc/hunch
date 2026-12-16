@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useHunch } from "../state/HunchContext";
 import { GROQ_MODELS, GEMINI_MODELS } from "../types";
 import { remainingFree } from "../lib/storage";
+import { effectiveMode, usesOwnKeys } from "../lib/aiConfig";
 import { INTEREST_PRESETS, normalizeKeyword } from "../lib/keywords";
-import { testAiConnection } from "../lib/providers/ai";
+import { fetchFreeAiStatus, testAiConnection, type FreeAiStatus } from "../lib/providers/ai";
 import * as db from "../lib/db";
 import {
   IconAgent, IconBell, IconBookmark, IconChevronLeft, IconChevronRight, IconDownload, IconInfo, IconInstall, IconKey, IconPlus, IconRefresh, IconSettings, IconShield, IconTrash, IconSpark, IconClose,
@@ -74,26 +75,52 @@ function KeyField({
 }
 
 export function SettingsScreen() {
-  const { prefs, keys, updatePrefs, updateKeys, clearConversation, discoveries, demo, loadDemo, removeDemo, canInstall, installApp, addKeyword, removeKeyword, statuses, aiReady } = useHunch();
+  const { prefs, keys, updatePrefs, updateKeys, clearConversation, discoveries, demo, loadDemo, removeDemo, canInstall, installApp, addKeyword, removeKeyword, statuses } = useHunch();
   const [page, setPage] = useState<Page>("main");
   const [kwInput, setKwInput] = useState("");
   const [nameDraft, setNameDraft] = useState(prefs.agentName);
   const [keyDraft, setKeyDraft] = useState({ groq: keys.groq, gemini: keys.gemini, monid: keys.monid, pumpdata: keys.pumpdata });
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [freeStatus, setFreeStatus] = useState<FreeAiStatus | null>(null);
+  const [perm, setPerm] = useState<NotificationPermission | "unsupported">(() =>
+    "Notification" in window ? Notification.permission : "unsupported"
+  );
+
+  const mode = effectiveMode(prefs, keys);
+  const ownKeys = usesOwnKeys(prefs, keys);
+
+  useEffect(() => {
+    if (page === "notify") setPerm("Notification" in window ? Notification.permission : "unsupported");
+  }, [page]);
+
+  useEffect(() => {
+    if (page !== "ai" && page !== "main") return;
+    let alive = true;
+    void fetchFreeAiStatus().then((s) => {
+      if (alive && s) setFreeStatus(s);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [page]);
 
   const say = (kind: "ok" | "err", text: string) => {
     setToast({ kind, text });
     window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), 5000);
   };
 
-  const usage = useMemo(() => remainingFree(prefs.byok), [prefs.byok, prefs.keywords, keys]);
+  const usage = useMemo(() => remainingFree(mode.ai === "byok"), [prefs.byok, prefs.keywords, keys, freeStatus]);
+  const limits = freeStatus?.limits ?? usage.limits;
+  const agentLeft = freeStatus?.remaining.agentMessages ?? usage.agentMessages;
+  const summaryLeft = freeStatus?.remaining.aiSummaries ?? usage.aiSummaries;
   const keysSaved = Object.values(keys).filter((k) => k.trim()).length;
   const currentProviderKey = prefs.aiProvider === "groq" ? keyDraft.groq : keyDraft.gemini;
 
   const commitKey = (provider: "groq" | "gemini") => {
     const next = keyDraft[provider].trim();
     updateKeys({ [provider]: next });
+    return next;
   };
 
   /* ---------- pages ---------- */
@@ -102,7 +129,7 @@ export function SettingsScreen() {
     <>
       <header className="settings-head">
         <h1 className="display">Settings</h1>
-        <p className="lede-sm">Local-first · no Hunch account · no server</p>
+        <p className="lede-sm">Local-first · no Hunch account · free mode built in</p>
       </header>
 
       <div className="profile-card">
@@ -111,19 +138,21 @@ export function SettingsScreen() {
           <div className="profile-name">{prefs.agentName}</div>
           <div className="profile-sub">Your discovery agent</div>
         </div>
-        <span className={`pill ${aiReady ? "pill-on" : ""}`}>{aiReady ? "AI connected" : "AI not connected"}</span>
+        <span className={`pill ${ownKeys ? "pill-on" : ""}`} title={ownKeys ? "Using your saved keys and their provider limits." : "Using Hunch's shared free key and public sources with daily limits."}>
+          {ownKeys ? "Using your keys" : "Free mode"}
+        </span>
       </div>
 
       <div className="group-label">AI</div>
       <div className="list">
         <button className="row" onClick={() => setPage("ai")}>
           <IconSpark />
-          <span className="row-text"><span className="row-title">AI provider & model</span><span className="row-sub">{prefs.aiProvider === "groq" ? "Groq" : "Gemini"} · {prefs.aiProvider === "groq" ? prefs.groqModel : prefs.geminiModel}</span></span>
+          <span className="row-text"><span className="row-title">AI provider & model</span><span className="row-sub">{mode.ai === "byok" ? "Your key" : "Free mode"} · {prefs.aiProvider === "groq" ? "Groq" : "Gemini"} · {prefs.aiProvider === "groq" ? prefs.groqModel : prefs.geminiModel}</span></span>
           <IconChevronRight className="row-chev" />
         </button>
         <button className="row" onClick={() => setPage("keys")}>
           <IconKey />
-          <span className="row-text"><span className="row-title">API keys</span><span className="row-sub">{keysSaved ? `${keysSaved} of 4 keys saved on this device` : "No keys saved yet"}</span></span>
+          <span className="row-text"><span className="row-title">API keys</span><span className="row-sub">{keysSaved ? `${keysSaved} of 4 saved on this device${ownKeys ? "" : " · not used in free mode"}` : "None saved · optional in free mode"}</span></span>
           <IconChevronRight className="row-chev" />
         </button>
         <button className="row" onClick={() => setPage("guides")}>
@@ -188,7 +217,7 @@ export function SettingsScreen() {
           <IconChevronRight className="row-chev" />
         </button>
       </div>
-      <p className="settings-foot">Hunch v0.1 · browser-first PWA · keys stay in this browser</p>
+      <p className="settings-foot">Hunch v0.1 · browser-first PWA · free mode works on load</p>
     </>
   );
 
@@ -285,10 +314,10 @@ export function SettingsScreen() {
             value={currentProviderKey}
             onChange={(v) => setKeyDraft((d) => ({ ...d, [prefs.aiProvider]: v }))}
             placeholder={prefs.aiProvider === "groq" ? "gsk_..." : "AIza..."}
-            help="Saved only in this browser (localStorage). Never sent to Hunch."
+            help="Saved only in this browser (localStorage). Used in My keys mode; sent to the provider through Hunch's proxy."
           />
           <div className="btn-row">
-            <button className="btn btn-primary" onClick={() => { commitKey(prefs.aiProvider); say("ok", "Key saved on this device."); }}>Save key</button>
+            <button className="btn btn-primary" onClick={() => { const key = commitKey(prefs.aiProvider); if (key) { updatePrefs({ byok: true }); say("ok", "Key saved. Switched to your keys. Switch back to Free mode any time; the key stays saved."); } else say("ok", "Key removed from this browser."); }}>Save key</button>
             <button
               className="btn"
               disabled={testing || !currentProviderKey.trim()}
@@ -313,22 +342,27 @@ export function SettingsScreen() {
           <div className="info-card">
             <h3>How limits work</h3>
             <ul className="notes">
-              <li><strong>Free mode:</strong> Hunch adds daily soft limits on this device — {usage.limits.agentMessages} agent messages, {usage.limits.aiSummaries} AI summaries and {usage.limits.socialCalls} social lookups. Today you have {usage.agentMessages} messages and {usage.aiSummaries} summaries left.</li>
-              <li><strong>BYOK mode:</strong> Turn it on in the card below to remove Hunch limits. Provider limits still apply.</li>
+              <li><strong>Free mode:</strong> AI uses Hunch's shared Groq key through a small server route. Daily limits are enforced on the server: {limits.agentMessages} agent messages and {limits.aiSummaries} AI summaries per day (resets 00:00 UTC). Left today: {agentLeft} messages and {summaryLeft} summaries.{freeStatus?.configured === false ? " The shared key is not set up on this server right now; add your own key to use AI." : ""}</li>
+              <li><strong>Your keys:</strong> when My keys is on and a key is saved, AI calls go to Groq or Gemini with your key. Hunch's daily limits do not apply; provider limits do.</li>
+              <li><strong>Social sources:</strong> free mode uses keyless public sources (Hacker News, Lemmy, Mastodon, GitHub). A saved Monid key adds X and more Reddit results in My keys mode.</li>
               <li><strong>Groq free plan</strong> (as of Dec 2026): about 30 requests/min, 1,000 requests/day and 8k tokens/min on gpt-oss-120b, gpt-oss-20b and qwen3.8-27b. Check your console for exact numbers.</li>
               <li><strong>Gemini free tier:</strong> limits depend on your Google AI Studio project and model. Flash models have the most generous free limits.</li>
             </ul>
           </div>
 
           <div className="info-card">
-            <h3>BYOK mode</h3>
-            <label className="toggle-row">
-              <span>
-                <strong>Remove Hunch usage limits</strong>
-                <em>Uses your own provider keys and allowances. Provider limits still apply.</em>
-              </span>
-              <input type="checkbox" checked={prefs.byok} onChange={(e) => updatePrefs({ byok: e.target.checked })} />
-            </label>
+            <h3>Usage mode</h3>
+            <div className="segmented segmented-full" role="tablist" aria-label="Usage mode">
+              <button role="tab" aria-selected={!prefs.byok} className={`seg ${!prefs.byok ? "seg-on" : ""}`} onClick={() => updatePrefs({ byok: false })}>Free mode</button>
+              <button role="tab" aria-selected={prefs.byok} className={`seg ${prefs.byok ? "seg-on" : ""}`} onClick={() => updatePrefs({ byok: true })}>My keys</button>
+            </div>
+            <p className="field-help">
+              {prefs.byok
+                ? mode.ai === "byok"
+                  ? "You are using your own key and your provider's limits. Switch to Free mode any time; your keys stay saved."
+                  : "No key is saved for the selected AI provider, so AI still uses free mode. Add a key above to use your own. Social sources use your saved Monid key if present."
+                : "You are on Free mode: Hunch's shared key and public social sources, with server-enforced daily limits. Saved keys stay saved but are not used until you switch to My keys."}
+            </p>
           </div>
 
           <button className="link-btn" onClick={() => setPage("guides")}>Open API setup guides →</button>
@@ -343,24 +377,24 @@ export function SettingsScreen() {
       <div className="page-body">
         <div className="sec-note">
           <IconShield size={18} />
-          <p>Keys are stored in this browser only (localStorage). Hunch has no server and never receives them. Any script on this page, or anyone with access to this device, can read them. Do not use keys on shared or public computers. Keys are not included in exports.</p>
+          <p>Keys are stored in this browser only (localStorage). In free mode they are not used. In My keys mode, Hunch's same-origin proxy forwards them to the provider you choose and does not store or log them. Hunch's shared free key is held on the server and is used only in free mode. Any script on this page, or anyone with access to this device, can read saved keys, so do not use keys on shared or public computers. Keys are not included in exports.</p>
         </div>
 
         <div className="group-label">AI keys</div>
         <KeyField label="Groq API key (default AI)" value={keyDraft.groq} onChange={(v) => setKeyDraft((d) => ({ ...d, groq: v }))} placeholder="gsk_..." help="Free key from console.groq.com/keys." />
         <KeyField label="Gemini API key (alternative AI)" value={keyDraft.gemini} onChange={(v) => setKeyDraft((d) => ({ ...d, gemini: v }))} placeholder="AIza..." help="Free key from aistudio.google.com/apikey." />
-        <button className="btn btn-primary" onClick={() => { updateKeys({ groq: keyDraft.groq.trim(), gemini: keyDraft.gemini.trim() }); say("ok", "AI keys saved on this device."); }}>Save AI keys</button>
+        <button className="btn btn-primary" onClick={() => { const groq = keyDraft.groq.trim(); const gemini = keyDraft.gemini.trim(); updateKeys({ groq, gemini }); if (groq || gemini) { updatePrefs({ byok: true }); say("ok", "AI keys saved. Switched to your keys. Switch back to Free mode any time; keys stay saved."); } else say("ok", "AI keys cleared from this browser."); }}>Save AI keys</button>
 
         <div className="group-label">Social discovery</div>
-        <KeyField label="Monid API key" value={keyDraft.monid} onChange={(v) => setKeyDraft((d) => ({ ...d, monid: v }))} placeholder="monid_live_..." help="Unlocks X and Reddit search. Free tier: about 200 social calls/day across free tools (resets 00:00 UTC)." />
-        <button className="btn btn-primary" onClick={() => { updateKeys({ monid: keyDraft.monid.trim() }); say("ok", "Monid key saved on this device."); }}>Save Monid key</button>
+        <KeyField label="Monid API key (optional, best social results)" value={keyDraft.monid} onChange={(v) => setKeyDraft((d) => ({ ...d, monid: v }))} placeholder="monid_live_..." help="Adds X and more Reddit results in My keys mode. Free mode uses keyless public sources instead. Free tier: about 200 social calls/day across free tools (resets 00:00 UTC)." />
+        <button className="btn btn-primary" onClick={() => { const monid = keyDraft.monid.trim(); updateKeys({ monid }); if (monid) { updatePrefs({ byok: true }); say("ok", "Monid key saved. Switched to your keys. Switch back to Free mode any time; the key stays saved."); } else say("ok", "Monid key cleared from this browser."); }}>Save Monid key</button>
 
         <div className="group-label">Market data</div>
         <KeyField label="PumpData API key (optional)" value={keyDraft.pumpdata} onChange={(v) => setKeyDraft((d) => ({ ...d, pumpdata: v }))} placeholder="pdk_..." help="Without a key, PumpData works with per-IP limits (30 calls / 5 min, 300 / day). A free key removes the daily cap." />
         <button className="btn btn-primary" onClick={() => { updateKeys({ pumpdata: keyDraft.pumpdata.trim() }); say("ok", "PumpData key saved on this device."); }}>Save PumpData key</button>
 
         <div className="group-label">Remove keys</div>
-        <p className="field-help">Clear all saved keys from this browser. Other settings stay.</p>
+        <p className="field-help">Clear all saved keys from this browser. Other settings stay. If no own keys remain, Hunch uses free mode.</p>
         <button className="btn btn-danger" onClick={() => { updateKeys({ groq: "", gemini: "", monid: "", pumpdata: "" }); setKeyDraft({ groq: "", gemini: "", monid: "", pumpdata: "" }); say("ok", "All keys removed from this browser."); }}>Remove all keys</button>
 
         {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
@@ -448,13 +482,41 @@ export function SettingsScreen() {
 
         <div className="info-card">
           <h3>Sources run on their own</h3>
-          <p>Trend sources (Google Trends, Monid social) and token sources (DEX Screener, GeckoTerminal, PumpData) are fetched independently. If one fails, the others still load, and the Sources panel shows what failed.</p>
+          <p>Trend sources (Google Trends, keyless public social sources and optional Monid) and token sources (DEX Screener, GeckoTerminal, PumpData) are fetched independently. If one fails, the others still load, and the Sources panel shows what failed.</p>
         </div>
       </div>
     </>
   );
 
-  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const toggleNotifications = async (next: boolean) => {
+    if (!next) {
+      updatePrefs({ notifications: false });
+      return;
+    }
+    if (!("Notification" in window)) {
+      setPerm("unsupported");
+      say("err", "Notifications are not supported in this browser.");
+      return;
+    }
+    let current: NotificationPermission | "unsupported" = Notification.permission;
+    if (current !== "granted") {
+      try {
+        current = await Notification.requestPermission();
+      } catch {
+        current = Notification.permission;
+      }
+      setPerm(current);
+    }
+    if (current === "granted") {
+      updatePrefs({ notifications: true });
+      say("ok", "Notifications are on. Hunch can alert you after a pull while it is open.");
+    } else if (current === "denied") {
+      setPerm("denied");
+      say("err", "This browser is blocking notifications for this site. Allow notifications in the site settings (tap the icon next to the address), reload the page, then try again.");
+    } else {
+      say("err", "Notification permission was not granted. Allow notifications for this site, then try again.");
+    }
+  };
 
   const renderNotify = () => (
     <>
@@ -469,17 +531,9 @@ export function SettingsScreen() {
             <input
               type="checkbox"
               checked={prefs.notifications}
-              disabled={perm === "denied" || perm === "unsupported"}
-              onChange={async (e) => {
-                if (e.target.checked) {
-                  if (!("Notification" in window)) return say("err", "Notifications are not supported in this browser.");
-                  const result = await Notification.requestPermission();
-                  if (result !== "granted") {
-                    say("err", "Permission was not granted. Check your browser site settings.");
-                    return;
-                  }
-                }
-                updatePrefs({ notifications: e.target.checked });
+              disabled={perm === "unsupported"}
+              onChange={(e) => {
+                void toggleNotifications(e.target.checked);
               }}
             />
             <span>
@@ -491,8 +545,25 @@ export function SettingsScreen() {
         <dl className="signal-grid">
           <div className="signal"><dt>Browser support</dt><dd>{"Notification" in window ? "Supported" : "Not supported"}</dd></div>
           <div className="signal"><dt>Permission</dt><dd>{perm === "unsupported" ? "Unavailable" : perm}</dd></div>
+          <div className="signal"><dt>Setting</dt><dd>{prefs.notifications ? "On" : "Off"}</dd></div>
         </dl>
-        {perm === "denied" && <p className="field-help">Permission is blocked. Reset it in your browser's site settings for this page.</p>}
+        {perm === "denied" && (
+          <div className="info-card">
+            <h3>Notifications are blocked for this site</h3>
+            <p>The browser is blocking notifications for this page. Open the site settings (tap the icon next to the address), set Notifications to Allow, then reload this page. After that, turn the switch on.</p>
+            <button
+              className="btn"
+              onClick={() => {
+                const now: NotificationPermission | "unsupported" = "Notification" in window ? Notification.permission : "unsupported";
+                setPerm(now);
+                if (now === "granted") say("ok", "Permission is granted now. Turn the switch on.");
+                else say("err", `Permission is still ${now}. Check the site settings for this page.`);
+              }}
+            >
+              Check permission again
+            </button>
+          </div>
+        )}
         {perm === "unsupported" && <p className="field-help">This browser or context (for example some private modes) does not support notifications.</p>}
         {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
       </div>
@@ -508,7 +579,7 @@ export function SettingsScreen() {
           <ul className="notes">
             <li><strong>IndexedDB:</strong> conversations, findings, saved discoveries. Saved items stay readable offline.</li>
             <li><strong>LocalStorage:</strong> preferences, usage counters and API keys. Keys are never included in exports.</li>
-            <li><strong>This browser only:</strong> nothing is sent to a Hunch server (there is none).</li>
+            <li><strong>No Hunch account or database:</strong> chat and summary text go to the same site's <code>/api/ai</code> route in free mode, which calls Groq with Hunch's shared key and enforces daily limits. Your keys stay in this browser and are sent only to the provider you choose, through the same-origin proxy.</li>
           </ul>
         </div>
         <div className="group-label">Export</div>
@@ -565,7 +636,7 @@ export function SettingsScreen() {
       <BackBar title="API setup guides" onBack={() => setPage("main")} />
       <div className="page-body">
         <div className="guide">
-          <h3>Groq — default AI provider (free)</h3>
+          <h3>Groq — own key (optional, BYOK)</h3>
           <ol>
             <li>Open <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer noopener">console.groq.com/keys</a> and sign in (a Google account works).</li>
             <li>Select or create a project, then click <strong>Create API Key</strong>.</li>
@@ -573,7 +644,7 @@ export function SettingsScreen() {
             <li>In Hunch, open Settings → API keys, paste it into <strong>Groq API key</strong> and tap Save.</li>
             <li>Go to Settings → AI provider, choose a model such as <code>openai/gpt-oss-120b</code>, and tap <strong>Test connection</strong>.</li>
           </ol>
-          <p className="field-help">Free plan limits: about 30 requests/min, 1,000 requests/day and 8k tokens/min per model. If you see error 429, wait a minute or pick a lighter model.</p>
+          <p className="field-help">You do not need this key for free mode: Hunch works on first load with its shared Groq key and a daily limit. Add your own key to remove the Hunch limit. Free plan limits: about 30 requests/min, 1,000 requests/day and 8k tokens/min per model. If you see error 429, wait a minute or pick a lighter model.</p>
         </div>
         <div className="guide">
           <h3>Gemini — alternative AI provider (BYOK)</h3>
@@ -594,7 +665,7 @@ export function SettingsScreen() {
             <li>Copy the key starting with <code>monid_live_</code> (shown once).</li>
             <li>In Hunch, paste it into Settings → API keys → <strong>Monid API key</strong> and save.</li>
           </ol>
-          <p className="field-help">Hunch calls the free social search endpoints (<code>/free/x/search</code>, <code>/free/reddit/search</code>). Monid allows 50 free social calls/hour and 200/day across Reddit, TikTok and YouTube (50/hour for X). Limits reset at 00:00 UTC. Requests go through Hunch's small same-origin proxy, so browser CORS blocks do not stop the lookup. If the call still fails, the Sources panel shows the error.</p>
+          <p className="field-help">Monid is optional. Free mode already searches keyless public sources (Hacker News, Lemmy, Mastodon, GitHub). Add a Monid key and switch to My keys mode for X posts and more Reddit results. Hunch calls the free social search endpoints (<code>/free/x/search</code>, <code>/free/reddit/search</code>). Monid allows 50 free social calls/hour and 200/day across Reddit, TikTok and YouTube (50/hour for X). Limits reset at 00:00 UTC. Requests go through Hunch's small same-origin proxy. If a call fails, the Sources panel shows the error and the public sources still work.</p>
         </div>
         <div className="guide">
           <h3>PumpData — Solana launches (optional key)</h3>
@@ -607,8 +678,9 @@ export function SettingsScreen() {
           <p className="field-help">Hunch uses <code>/trending.json</code> and <code>/launches/since.json</code> (free). DEX Screener and GeckoTerminal need no key.</p>
         </div>
         <div className="guide">
-          <h3>Free mode vs BYOK mode</h3>
-          <p><strong>Free mode</strong> adds small daily soft limits on this device: {usage.limits.agentMessages} agent messages, {usage.limits.aiSummaries} AI summaries and {usage.limits.socialCalls} social lookups. <strong>BYOK mode</strong> (your own keys, turned on in Settings → AI provider) removes Hunch limits. Your provider's own rate limits and quotas always apply.</p>
+          <h3>Free mode vs your own keys</h3>
+          <p><strong>Free mode</strong> works on first load. AI uses Hunch's shared Groq key through <code>/api/ai</code>, with daily limits enforced on the server: {limits.agentMessages} agent messages and {limits.aiSummaries} AI summaries per day. Social discovery uses keyless public sources: Hacker News, Lemmy, Mastodon and GitHub. Google Trends and the token providers need no key.</p>
+          <p><strong>My keys</strong> uses the Groq or Gemini key saved in this browser, so Hunch's AI limits do not apply (provider limits still do). If saved, your Monid key adds X and more Reddit results. Saving a key switches to My keys. Switch back to Free mode in Settings → AI provider or from the chip under the agent chat. Saved keys are kept for later.</p>
         </div>
         <button className="link-btn" onClick={() => setPage("keys")}>Go to API keys →</button>
       </div>
@@ -646,8 +718,8 @@ export function SettingsScreen() {
         <div className="info-card">
           <h3>Data sources</h3>
           <ul className="notes">
-            <li>AI: Groq (default) or Gemini (BYOK)</li>
-            <li>Social & X discovery: Monid</li>
+            <li>AI: Groq shared free key (default) or your own Groq / Gemini key</li>
+            <li>Social discovery: Hacker News, Lemmy, Mastodon and GitHub (keyless); optional Monid for X and more Reddit</li>
             <li>Search trends: Google Trends</li>
             <li>Tokens & pairs: DEX Screener, GeckoTerminal, PumpData</li>
           </ul>
@@ -661,7 +733,7 @@ export function SettingsScreen() {
         <div className="nfa-box">
           <strong>Not financial advice.</strong> Hunch is a research and discovery tool. Nothing in it is an investment recommendation or a guarantee. Memecoins are very high risk.
         </div>
-        <p className="settings-foot">Version 0.1.0 · React + TypeScript · IndexedDB + localStorage · v1 has no custom backend</p>
+        <p className="settings-foot">Version 0.1.0 · React + TypeScript · IndexedDB + localStorage · small server route for free AI and API proxy</p>
         {statuses.length > 0 && (
           <button className="link-btn" onClick={() => setPage("main")}>Back to settings</button>
         )}

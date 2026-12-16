@@ -944,6 +944,31 @@ button.chip:hover {
   opacity: 0.5;
 }
 
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--on-variant);
+  transition: border-color var(--t-state), color var(--t-state), background var(--t-state);
+}
+
+.mode-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--on);
+}
+
+.mode-chip-own {
+  border-color: var(--line-strong);
+  color: var(--on);
+  background: var(--surface-low);
+}
+
 /* ---------------- Feed screen ---------------- */
 
 .feed-screen,

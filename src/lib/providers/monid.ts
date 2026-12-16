@@ -6,11 +6,13 @@ import { proxiedFetch } from "../proxy";
 const MONID_BASE = "https://api.monid.ai";
 const MONID_PROVIDER = "sft"; // Monid social tools provider slug
 
-export type SocialPlatform = "x" | "reddit" | "tiktok" | "youtube";
+export type SocialPlatform = "x" | "reddit" | "tiktok" | "youtube" | "hackernews" | "lemmy" | "mastodon" | "github";
+export type SocialProvider = "monid" | "hackernews" | "lemmy" | "mastodon" | "github";
 
 export interface SocialPost {
   id: string;
   platform: SocialPlatform;
+  provider: SocialProvider;
   title: string;
   text: string;
   url: string;
@@ -65,6 +67,7 @@ function normalize(raw: Record<string, unknown>, platform: SocialPlatform, index
   return {
     id: String(idRaw ?? `${platform}-${index}`),
     platform,
+    provider: "monid",
     title: (pick(raw, ["title", "headline"]) as string) || "",
     text: text.trim(),
     url: typeof url === "string" ? url : "",

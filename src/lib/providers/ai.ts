@@ -1,10 +1,13 @@
 import type { AiProviderId } from "../../types";
 import { proxiedFetch } from "../proxy";
+import { syncServerUsage } from "../storage";
 
 export interface AiConfig {
   provider: AiProviderId;
   apiKey: string;
   model: string;
+  /** True when requests go through Hunch's /api/ai route with the shared server key. */
+  free?: boolean;
 }
 
 export interface Turn {
@@ -17,6 +20,16 @@ export interface AiOptions {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  purpose?: "agent" | "summary";
+}
+
+export interface FreeAiStatus {
+  ok: boolean;
+  configured: boolean;
+  model: string;
+  limits: { agentMessages: number; aiSummaries: number };
+  remaining: { agentMessages: number; aiSummaries: number };
+  day: string;
 }
 
 function readableError(status: number, body: string, provider: AiProviderId): Error {
@@ -35,7 +48,8 @@ function readableError(status: number, body: string, provider: AiProviderId): Er
 async function fetchWithTimeout(url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45000);
-  signal?.addEventListener("abort", () => ctrl.abort());
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort);
   try {
     return await proxiedFetch(url, { ...init, signal: ctrl.signal });
   } catch (err) {
@@ -43,6 +57,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, signal?: AbortSi
     throw new Error("Could not reach the AI provider through the proxy. Check your connection.");
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -98,9 +113,81 @@ async function callGemini(cfg: AiConfig, messages: Turn[], opts: AiOptions): Pro
   return text;
 }
 
+function syncFreeHeaders(res: Response): void {
+  const agent = res.headers.get("x-hunch-remaining-agent");
+  const summary = res.headers.get("x-hunch-remaining-summary");
+  const remaining: { agentMessages?: number; aiSummaries?: number } = {};
+  if (agent !== null && Number.isFinite(Number(agent))) remaining.agentMessages = Number(agent);
+  if (summary !== null && Number.isFinite(Number(summary))) remaining.aiSummaries = Number(summary);
+  if (Object.keys(remaining).length) syncServerUsage(remaining);
+}
+
+async function callFreeRoute(messages: Turn[], opts: AiOptions): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  const onAbort = () => ctrl.abort();
+  opts.signal?.addEventListener("abort", onAbort);
+  let res: Response;
+  try {
+    res = await fetch("/api/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages,
+        temperature: opts.temperature ?? 0.4,
+        max_tokens: opts.maxTokens ?? 700,
+        ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+        purpose: opts.purpose || "agent",
+      }),
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw new Error("The AI request timed out.");
+    throw new Error("Could not reach the Hunch free AI route. Check your connection.");
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onAbort);
+  }
+
+  syncFreeHeaders(res);
+  if (!res.ok) {
+    const body = await res.text();
+    let message = body.slice(0, 260);
+    try {
+      const parsed = JSON.parse(body);
+      message = parsed?.error?.message || parsed?.message || message;
+    } catch {
+      /* keep raw text */
+    }
+    if (res.status === 404) {
+      throw new Error("The free AI route is not available on this server. Add your own Groq or Gemini key in Settings → AI provider.");
+    }
+    throw new Error(message || `Free AI error ${res.status}.`);
+  }
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string") throw new Error("Free AI returned an empty response.");
+  return content;
+}
+
 export async function callAi(cfg: AiConfig, messages: Turn[], opts: AiOptions = {}): Promise<string> {
+  if (cfg.free) return callFreeRoute(messages, opts);
   if (!cfg.apiKey.trim()) throw new Error("No API key is set for this AI provider. Add one in Settings → AI provider.");
   return cfg.provider === "groq" ? callGroq(cfg, messages, opts) : callGemini(cfg, messages, opts);
+}
+
+/** Reads the status and remaining daily free limits from the server route. */
+export async function fetchFreeAiStatus(signal?: AbortSignal): Promise<FreeAiStatus | null> {
+  try {
+    const res = await fetch("/api/ai", { signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as FreeAiStatus;
+    if (!data || typeof data.configured !== "boolean") return null;
+    if (data.limits && data.remaining) syncServerUsage(data.remaining, data.limits);
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 /** Lightweight key check: lists models and confirms the configured model is visible. */

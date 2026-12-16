@@ -10,6 +10,11 @@ const ALLOWED_HOSTS = new Set([
   "pumpdata.fun",
   "api.groq.com",
   "generativelanguage.googleapis.com",
+  // Keyless public social sources used in free mode
+  "hn.algolia.com",
+  "lemmy.world",
+  "mastodon.social",
+  "api.github.com",
 ]);
 
 const FORWARD_HEADERS = ["accept", "content-type", "authorization", "x-api-key", "x-goog-api-key"];

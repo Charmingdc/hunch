@@ -2,11 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ApiKeys, ChatMessage, Discovery, Preferences, ProviderStatus } from "../types";
 import { bumpUsage, checkFreeLimit, loadKeys, loadPrefs, saveKeys, savePrefs } from "../lib/storage";
 import * as db from "../lib/db";
-import { resolveAi } from "../lib/aiConfig";
+import { effectiveMode, resolveAi } from "../lib/aiConfig";
+import { fetchFreeAiStatus, type FreeAiStatus } from "../lib/providers/ai";
 import { fetchDiscoveries } from "../lib/engine";
 import { agentTurn } from "../lib/agent";
 import { applyKeywordChanges, localExtractKeywords, normalizeKeyword } from "../lib/keywords";
 import { buildDemoResult } from "../lib/demo";
+import { lookupLive } from "../lib/liveLookup";
 
 export type Screen = "agent" | "feed" | "settings";
 
@@ -46,6 +48,7 @@ interface HunchContextValue {
   canInstall: boolean;
   installApp: () => Promise<void>;
   aiReady: boolean;
+  freeAi: FreeAiStatus | null;
 }
 
 const Ctx = createContext<HunchContextValue | null>(null);
@@ -77,6 +80,7 @@ export function HunchProvider({ children }: { children: ReactNode }) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [freeAi, setFreeAi] = useState<FreeAiStatus | null>(null);
 
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -118,6 +122,17 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
       window.removeEventListener("beforeinstallprompt", bip);
+    };
+  }, []);
+
+  /* check the shared free AI route once on load */
+  useEffect(() => {
+    let alive = true;
+    void fetchFreeAiStatus().then((status) => {
+      if (alive && status) setFreeAi(status);
+    });
+    return () => {
+      alive = false;
     };
   }, []);
 
@@ -310,34 +325,64 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       };
 
       const ai = resolveAi(p, k);
-      if (!ai) {
+      const mode = effectiveMode(p, k);
+      const captureKeywords = () => {
         const merged = applyKeywordChanges(p.keywords, localExtractKeywords(clean), []);
         if (merged.added.length) updatePrefs({ keywords: merged.keywords });
-        const isQuestion = /\?$|^(what|how|why|who|when|where|is|are|do|does|can|could|should|tell me)/i.test(clean);
-        await finish(
-          isQuestion
-            ? "My AI provider is not connected yet, so I cannot answer questions. Open Settings → AI provider and add a free Groq key (or Gemini). I can still collect keywords for your feed."
-            : `I saved that to your interests.${merged.added.length ? ` I added: ${merged.added.join(", ")}.` : ""} My AI provider is not connected yet, so I cannot write summaries or chat freely. Add a free Groq key in Settings → AI provider, then ask me again.`
-        );
-        if (merged.added.length && navigator.onLine) void refresh();
+        return merged.added;
+      };
+
+      // Pull live provider data first so the reply can include real numbers.
+      let live: Awaited<ReturnType<typeof lookupLive>> = null;
+      try {
+        live = await lookupLive(clean, { region: p.region, pumpdataKey: k.pumpdata, history: messages });
+      } catch {
+        live = null;
+      }
+
+      // Local mirror check; the server also enforces the free limit on /api/ai.
+      const limit = checkFreeLimit(mode.ai === "byok", "agentMessages");
+      if (!limit.allowed) {
+        captureKeywords();
+        if (live) {
+          await finish(`${live.text}\n\nFree mode daily AI limit reached, so this reply is live data only. Switch to your own keys in Settings for AI chat, or wait until 00:00 UTC.`);
+        } else {
+          await finish(limit.reason || "Free mode limit reached.", true);
+        }
         return;
       }
 
-      const limit = checkFreeLimit(p.byok, "agentMessages");
-      if (!limit.allowed) {
-        await finish(limit.reason || "Free mode limit reached.", true);
-        return;
-      }
+      const fullContext = [context, live?.context].filter(Boolean).join("\n\n") || undefined;
 
       try {
-        const reply = await agentTurn(ai, p.agentName, p.keywords, messages, clean, context);
+        const reply = await agentTurn(ai, p.agentName, p.keywords, messages, clean, fullContext);
         const merged = applyKeywordChanges(p.keywords, reply.addKeywords, reply.removeKeywords);
         if (merged.added.length || merged.removed.length) updatePrefs({ keywords: merged.keywords });
-        if (!p.byok) bumpUsage("agentMessages");
-        await finish(reply.reply);
+        if (mode.ai === "free") {
+          bumpUsage("agentMessages");
+          setFreeAi((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  remaining: {
+                    ...prev.remaining,
+                    agentMessages: Math.max(0, prev.remaining.agentMessages - 1),
+                  },
+                }
+              : prev
+          );
+        }
+        await finish(live ? `${reply.reply}\n\n${live.text}` : reply.reply);
         if (merged.added.length && navigator.onLine) void refresh();
       } catch (err) {
-        await finish(err instanceof Error ? err.message : "The agent could not reply.", true);
+        const added = captureKeywords();
+        const msg = err instanceof Error ? err.message : "The agent could not reply.";
+        if (live) {
+          await finish(`${live.text}\n\nAI summary is not available right now, so this reply shows only the live provider data above.`);
+        } else {
+          await finish(added.length ? `${msg}\n\nI added these to your interests: ${added.join(", ")}.` : msg, true);
+        }
+        if (added.length && navigator.onLine) void refresh();
       }
     },
     [messages, pushMessage, refresh, thinking, updatePrefs]
@@ -416,12 +461,13 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       online,
       canInstall: !!installEvent,
       installApp,
-      aiReady: !!resolveAi(prefs, keys),
+      aiReady: effectiveMode(prefs, keys).ai === "byok" || freeAi?.configured !== false,
+      freeAi,
     }),
     [
       prefs, keys, updatePrefs, updateKeys, messages, thinking, sendMessage, clearConversation, discoveries, statuses,
       loading, fetchedAt, demo, refresh, loadDemo, removeDemo, toggleSave, dismissDiscovery, screen, detailId,
-      askAgent, addKeyword, removeKeyword, online, installEvent, installApp, mutatePrefs,
+      askAgent, addKeyword, removeKeyword, online, installEvent, installApp, mutatePrefs, freeAi,
     ]
   );
 

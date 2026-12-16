@@ -4,6 +4,7 @@ import type { ApiKeys, Discovery, DiscoveryResult, Preferences, ProviderStatus, 
 import { callAi, parseJsonReply, type AiConfig } from "./providers/ai";
 import { fetchTrends } from "./providers/trends";
 import { postToEvidence, postToTitle, searchSocial, type SocialPost, type SocialPlatform } from "./providers/monid";
+import { KEYLESS_SOCIAL_SOURCES } from "./providers/social";
 import { searchPairs } from "./providers/dexscreener";
 import { fetchNewPools } from "./providers/geckoterminal";
 import { fetchRecentLaunches, fetchTrending } from "./providers/pumpdata";
@@ -144,55 +145,41 @@ async function googleTrendsDiscoveries(region: string, keywords: string[], signa
 }
 
 function platformLabel(p: SocialPlatform): string {
-  return p === "x" ? "X" : p === "reddit" ? "Reddit" : p === "tiktok" ? "TikTok" : "YouTube";
+  switch (p) {
+    case "x": return "X";
+    case "reddit": return "Reddit";
+    case "tiktok": return "TikTok";
+    case "youtube": return "YouTube";
+    case "hackernews": return "Hacker News";
+    case "lemmy": return "Lemmy";
+    case "mastodon": return "Mastodon";
+    case "github": return "GitHub";
+    default: return p;
+  }
 }
 
-async function monidDiscoveries(keys: ApiKeys, keywords: string[], signal: AbortSignal | undefined, statuses: ProviderStatus[]): Promise<Discovery[]> {
-  const name = "Monid (X, Reddit)";
-  if (!keys.monid.trim()) {
-    pushStatus(statuses, "monid", name, "skipped", 0, "No Monid API key. Add one in Settings to enable social and X discovery.");
-    return [];
-  }
+interface SocialEntry {
+  post: SocialPost;
+  term: string;
+  sourceName: string;
+  providerId: string;
+}
 
-  const terms = searchTerms(keywords, 2);
-  const platforms: SocialPlatform[] = ["x", "reddit"];
-  const jobs = platforms.flatMap((platform) => terms.map((term) => ({ platform, term }))).slice(0, 4);
-  let lastError: string | null = null;
-
-  const results = await Promise.all(
-    jobs.map(async ({ platform, term }) => {
-      try {
-        const posts = await withTimeout(signal, 20000, (s) => searchSocial(keys.monid, term, platform, 8, s));
-        return { term, posts: posts.slice(0, 6) };
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        return { term, posts: [] as SocialPost[] };
-      }
-    })
-  );
-
-  const collected = results.flatMap(({ term, posts }) => posts.map((post) => ({ post, term })));
-  if (!collected.length) {
-    const detail = lastError ? String(lastError) : "No social posts found for the current keywords.";
-    pushStatus(statuses, "monid", name, lastError ? "error" : "empty", 0, detail);
-    return [];
-  }
-
+function socialEntriesToDiscoveries(entries: SocialEntry[], keywords: string[]): Discovery[] {
   // Cross-platform spread: count how many platforms mention the same search term.
-  const platformsByTerm = new Map<string, Set<SocialPlatform>>();
-  for (const { post, term } of collected) {
+  const platformsByTerm = new Map<string, Set<string>>();
+  for (const { post, term } of entries) {
     if (!platformsByTerm.has(term)) platformsByTerm.set(term, new Set());
     platformsByTerm.get(term)!.add(post.platform);
   }
 
   const seen = new Set<string>();
   const out: Discovery[] = [];
-  for (const { post, term } of collected) {
-    const key = `${post.platform}:${post.id}`;
+  for (const { post, term, sourceName, providerId } of entries) {
+    const key = `${post.provider}:${post.platform}:${post.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const retrievedAt = nowIso();
-    const sourceName = platformLabel(post.platform);
     const text = `${post.title} ${post.text}`;
     const excerpt = post.text.replace(/\s+/g, " ").trim();
     const matched = keywords.filter((k) => keywordOverlapLocal(k, text));
@@ -204,14 +191,14 @@ async function monidDiscoveries(keys: ApiKeys, keywords: string[], signal: Abort
       recency: recencyFromIso(post.createdAt, 24),
     };
     out.push({
-      id: `monid-${post.platform}-${slug(post.id)}`,
+      id: `social-${providerId}-${post.platform}-${slug(post.id)}`,
       kind: "trend",
       category: categoryFromText(text, "meme"),
       title: postToTitle(post),
       summary: excerpt.length > 240 ? `${excerpt.slice(0, 237)}…` : excerpt,
       summarySource: "source",
-      body: `Post found on ${sourceName} through Monid for the keyword "${term}".\n\n${excerpt}\n\n${post.author ? `Author: ${post.author}. ` : ""}${post.createdAt ? `Posted: ${post.createdAt}.` : ""}`.trim(),
-      source: { name: sourceName, url: post.url, provider: "Monid", retrievedAt },
+      body: `Post found on ${sourceName}${post.provider === "monid" ? " through Monid" : " (public source)"} for the keyword "${term}".\n\n${excerpt}\n\n${post.author ? `Author: ${post.author}. ` : ""}${post.createdAt ? `Posted: ${post.createdAt}.` : ""}`.trim(),
+      source: { name: sourceName, url: post.url, provider: providerId, retrievedAt },
       discoveredAt: post.createdAt && Number.isFinite(Date.parse(post.createdAt)) ? new Date(post.createdAt).toISOString() : retrievedAt,
       keywords: matched.length ? matched : [term],
       trend,
@@ -229,16 +216,88 @@ async function monidDiscoveries(keys: ApiKeys, keywords: string[], signal: Abort
       risks: ["Single posts can be misleading. Check the linked source and other posts before drawing conclusions."],
     });
   }
-
-  pushStatus(
-    statuses,
-    "monid",
-    name,
-    "ok",
-    out.length,
-    `${out.length} posts · keywords: ${terms.join(", ")}${lastError ? ` · some calls failed: ${lastError}` : ""}`
-  );
   return out;
+}
+
+async function socialDiscoveries(prefs: Preferences, keys: ApiKeys, keywords: string[], signal: AbortSignal | undefined, statuses: ProviderStatus[]): Promise<Discovery[]> {
+  const terms = searchTerms(keywords, 2);
+  const entries: SocialEntry[] = [];
+
+  // Keyless public sources always run in free mode.
+  const keylessRuns = KEYLESS_SOCIAL_SOURCES.map(async (src) => {
+    let lastError: string | null = null;
+    const batches = await Promise.all(
+      terms.map(async (term) => {
+        try {
+          const posts = await withTimeout(signal, 12000, (s) => src.search(term, 6, s));
+          return posts.map((post) => ({ post, term }));
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          return [] as { post: SocialPost; term: string }[];
+        }
+      })
+    );
+    const found = batches.flat();
+    for (const { post, term } of found) entries.push({ post, term, sourceName: src.name, providerId: src.id });
+    pushStatus(
+      statuses,
+      `social-${src.id}`,
+      `${src.name} (public)`,
+      found.length ? "ok" : lastError ? "error" : "empty",
+      found.length,
+      found.length
+        ? `${found.length} public posts · keywords: ${terms.join(", ")}${lastError ? ` · some calls failed: ${lastError}` : ""}`
+        : lastError || "No public posts found for the current keywords."
+    );
+  });
+
+  // Monid runs only in own-keys mode with a saved key; it adds X and more Reddit results.
+  const monidRun = (async () => {
+    const name = "Monid (X, Reddit)";
+    const monidKey = keys.monid.trim();
+    if (!prefs.byok) {
+      pushStatus(
+        statuses,
+        "monid",
+        name,
+        "skipped",
+        0,
+        monidKey
+          ? "Free mode uses the public social sources. Switch to your own keys in Settings to use your saved Monid key for X and Reddit."
+          : "Optional. Add a Monid key and switch to your own keys for X posts and more social results."
+      );
+      return;
+    }
+    if (!monidKey) {
+      pushStatus(statuses, "monid", name, "skipped", 0, "No Monid API key. Add one in Settings to include X and Reddit through Monid.");
+      return;
+    }
+
+    const platforms: SocialPlatform[] = ["x", "reddit"];
+    const jobs = platforms.flatMap((platform) => terms.map((term) => ({ platform, term }))).slice(0, 4);
+    let lastError: string | null = null;
+    const results = await Promise.all(
+      jobs.map(async ({ platform, term }) => {
+        try {
+          const posts = await withTimeout(signal, 20000, (s) => searchSocial(monidKey, term, platform, 8, s));
+          return { term, posts: posts.slice(0, 6) };
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          return { term, posts: [] as SocialPost[] };
+        }
+      })
+    );
+    const found = results.flatMap(({ term, posts }) => posts.map((post) => ({ post, term })));
+    for (const { post, term } of found) entries.push({ post, term, sourceName: platformLabel(post.platform), providerId: "monid" });
+    if (!found.length) {
+      pushStatus(statuses, "monid", name, lastError ? "error" : "empty", 0, lastError ? String(lastError) : "No social posts found for the current keywords.");
+      return;
+    }
+    pushStatus(statuses, "monid", name, "ok", found.length, `${found.length} posts · keywords: ${terms.join(", ")}${lastError ? ` · some calls failed: ${lastError}` : ""}`);
+  })();
+
+  await Promise.all([...keylessRuns, monidRun]);
+  return socialEntriesToDiscoveries(entries, keywords);
 }
 
 /* ---------------- Token discovery ---------------- */
@@ -423,10 +482,14 @@ interface AiSummaryResponse {
   items?: Array<{ id?: string; summary?: string; body?: string; observations?: string[]; risks?: string[] }>;
 }
 
-async function enrichWithAi(ai: AiConfig, items: Discovery[], isByokMode: boolean): Promise<{ ok: boolean; error?: string; count: number }> {
+async function enrichWithAi(ai: AiConfig, items: Discovery[]): Promise<{ ok: boolean; error?: string; count: number }> {
   if (!items.length) return { ok: true, count: 0 };
-  const limit = checkFreeLimit(isByokMode, "aiSummaries");
-  if (!limit.allowed) return { ok: false, error: limit.reason, count: 0 };
+  const free = !!ai.free;
+  // Local mirror check; the server also enforces the limit on /api/ai.
+  if (free) {
+    const limit = checkFreeLimit(false, "aiSummaries");
+    if (!limit.allowed) return { ok: false, error: limit.reason, count: 0 };
+  }
   const payload = items.slice(0, 8).map((d) => ({
     id: d.id,
     kind: d.kind,
@@ -454,7 +517,7 @@ ${JSON.stringify(payload)}`;
         { role: "system", content: "You are a careful research editor. Reply with JSON only." },
         { role: "user", content: prompt },
       ],
-      { json: true, temperature: 0.3, maxTokens: 1800 }
+      { json: true, temperature: 0.3, maxTokens: 1800, purpose: "summary" }
     );
     const parsed = parseJsonReply<AiSummaryResponse>(raw);
     const byId = new Map((parsed.items || []).map((it) => [it.id, it]));
@@ -471,7 +534,7 @@ ${JSON.stringify(payload)}`;
       if (Array.isArray(s.risks) && s.risks.length) d.risks = s.risks.filter((x) => typeof x === "string").slice(0, 4);
       count += 1;
     }
-    if (!isByokMode) bumpUsage("aiSummaries");
+    if (free) bumpUsage("aiSummaries");
     return { ok: true, count };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "AI summary failed.", count: 0 };
@@ -495,7 +558,7 @@ export async function fetchDiscoveries({ prefs, keys, ai, signal }: FetchDiscove
     (async () => {
       const [gt, social] = await Promise.all([
         googleTrendsDiscoveries(prefs.region || "US", keywords, signal, statuses),
-        monidDiscoveries(keys, keywords, signal, statuses),
+        socialDiscoveries(prefs, keys, keywords, signal, statuses),
       ]);
       return [...gt, ...social];
     })(),
@@ -507,18 +570,22 @@ export async function fetchDiscoveries({ prefs, keys, ai, signal }: FetchDiscove
   if (ai && all.length) {
     const topTrends = all.filter((d) => d.kind === "trend").slice(0, 5);
     const topTokens = all.filter((d) => d.kind === "token" && d.token?.symbol !== "NEW").slice(0, 3);
-    const res = await enrichWithAi(ai, [...topTrends, ...topTokens], prefs.byok);
-    const providerName = ai.provider === "groq" ? "Groq" : "Gemini";
+    const res = await enrichWithAi(ai, [...topTrends, ...topTokens]);
+    const providerName = ai.free ? "Groq free mode" : ai.provider === "groq" ? `Groq (${ai.model})` : `Gemini (${ai.model})`;
     pushStatus(
       statuses,
       "ai",
-      `${providerName} (${ai.model})`,
+      providerName,
       res.ok ? (res.count ? "ok" : "empty") : "error",
       res.count,
-      res.ok ? `${res.count} AI summaries written from provider data.` : res.error || "AI enrichment failed."
+      res.ok
+        ? ai.free
+          ? `${res.count} AI summaries written with the shared free key.`
+          : `${res.count} AI summaries written from provider data.`
+        : res.error || "AI enrichment failed."
     );
   } else if (all.length) {
-    pushStatus(statuses, "ai", "AI summaries", "skipped", 0, "No AI provider key. Cards show source excerpts instead of AI summaries.");
+    pushStatus(statuses, "ai", "AI summaries", "skipped", 0, "Cards show source excerpts instead of AI summaries.");
   }
 
   return { discoveries: all, statuses, fetchedAt: nowIso(), demo: false };
