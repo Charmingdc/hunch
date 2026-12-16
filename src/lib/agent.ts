@@ -197,17 +197,9 @@ export async function agentTurn(
         turns.push({ role: "user", content: "You did not fetch live data. Call the appropriate tool now, then reply with the result. Do not answer from memory." });
         continue;
       }
-      // Ask for JSON if the model did not return it.
+      // If the model did not return JSON, use its text as-is instead of a second call.
       if (!raw.trim().startsWith("{")) {
-        turns.push({ role: "assistant", content: raw });
-        turns.push({ role: "user", content: "Reply ONLY with valid JSON in the required shape." });
-        try {
-          const res2 = await callAi(ai, turns, { json: true, temperature: 0.3, maxTokens: 500, purpose: "agent" });
-          const p2 = finalizeParsed(res2);
-          return { ...p2, chart: rt.chartData, references: rt.references };
-        } catch {
-          return { reply: raw.trim().slice(0, 600), addKeywords: [], removeKeywords: [], chart: rt.chartData, references: rt.references };
-        }
+        return { reply: raw.trim().slice(0, 600), addKeywords: [], removeKeywords: [], chart: rt.chartData, references: rt.references };
       }
       const pr = finalizeParsed(raw);
       return { ...pr, chart: rt.chartData, references: rt.references };

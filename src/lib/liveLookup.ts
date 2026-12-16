@@ -53,6 +53,8 @@ function extractAddress(text: string): string | null {
 }
 
 function extractSymbol(text: string): string | null {
+  const trimmed = text.trim();
+  if (/^[A-Za-z0-9_]{2,20}$/.test(trimmed) && !STOP.has(trimmed.toLowerCase())) return trimmed;
   const dollar = text.match(/\$([a-zA-Z][a-zA-Z0-9_]{1,14})\b/);
   if (dollar) return dollar[1];
   const patterns = [

@@ -392,14 +392,12 @@ export function HunchProvider({ children }: { children: ReactNode }) {
         await finish(body, false, { chart: finalChart, references: finalRefs });
         if (merged.added.length && navigator.onLine) void refresh();
       } catch (err) {
-        const added = captureKeywords();
         const msg = err instanceof Error ? err.message : "The agent could not reply.";
         if (live) {
           await finish(`${live.text}\n\nAI summary is not available right now, so this reply shows only the live provider data above.`);
         } else {
-          await finish(added.length ? `${msg}\n\nI added these to your interests: ${added.join(", ")}.` : msg, true);
+          await finish(msg, true);
         }
-        if (added.length && navigator.onLine) void refresh();
       }
     },
     [messages, pushMessage, refresh, thinking, updatePrefs]
