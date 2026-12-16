@@ -334,14 +334,12 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       const ai = resolveAi(p, k);
       const groqMode = ai.provider === "groq";
 
-      // For Groq we rely on tool calling for live data, so skip the pre-fetch.
+      // Always fetch live data so it is available as context and fallback.
       let live: Awaited<ReturnType<typeof lookupLive>> = null;
-      if (!groqMode) {
-        try {
-          live = await lookupLive(clean, { region: p.region, pumpdataKey: k.pumpdata, history: messages });
-        } catch {
-          live = null;
-        }
+      try {
+        live = await lookupLive(clean, { region: p.region, pumpdataKey: k.pumpdata, history: messages });
+      } catch {
+        live = null;
       }
 
       // Local mirror check; the server also enforces the free limit on /api/ai.

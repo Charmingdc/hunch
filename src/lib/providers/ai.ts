@@ -200,6 +200,7 @@ async function callGroqWithTools(cfg: AiConfig, messages: any[], tools: any[], o
         max_tokens: opts.maxTokens ?? 700,
         tools,
         tool_choice: "auto",
+        disable_tool_validation: true,
       }),
     },
     opts.signal
@@ -271,6 +272,7 @@ async function callFreeRouteWithTools(messages: any[], tools: any[], opts: AiOpt
         max_tokens: opts.maxTokens ?? 700,
         tools,
         tool_choice: "auto",
+        disable_tool_validation: true,
         purpose: opts.purpose || "agent",
       }),
       signal: ctrl.signal,

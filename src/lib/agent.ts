@@ -187,7 +187,8 @@ export async function agentTurn(
       { role: "user", content: userMessage },
     ];
     let nudged = false;
-    for (let step = 0; step < 5; step++) {
+    try {
+      for (let step = 0; step < 5; step++) {
       let res;
       try {
         res = await callAiWithTools(ai, turns, TOOLS, { json: false, temperature: 0.2, maxTokens: 700, purpose: "agent" });
@@ -223,9 +224,12 @@ export async function agentTurn(
       const pr = finalizeParsed(raw);
       return { ...pr, chart: rt.chartData, references: rt.references };
     }
+    } catch {
+      // fall through to single-call fallback below
+    }
   }
 
-  // Fallback for Gemini or if tool loop failed.
+  // Fallback for Gemini, or for Groq when tool calling fails.
   const turns: Turn[] = [
     { role: "system", content: systemPrompt(agentName, keywords, context) },
     ...history.slice(-10).map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),

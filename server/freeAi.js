@@ -199,6 +199,7 @@ async function handleChat(request, env) {
   const jsonMode = body.response_format && body.response_format.type === "json_object";
   const tools = Array.isArray(body.tools) ? body.tools : null;
   const toolChoice = typeof body.tool_choice === "string" ? body.tool_choice : null;
+  const disableToolValidation = body.disable_tool_validation === true;
   const model = (typeof env?.GROQ_MODEL === "string" && env.GROQ_MODEL.trim()) || DEFAULT_MODEL;
 
   const refund = async () => {
@@ -218,6 +219,7 @@ async function handleChat(request, env) {
         max_tokens: maxTokens,
         ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
         ...(tools ? { tools, tool_choice: toolChoice || "auto" } : {}),
+        ...(disableToolValidation ? { disable_tool_validation: true } : {}),
       }),
     });
     if (!res.ok) {
