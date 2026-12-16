@@ -1,0 +1,8 @@
+node_modules
+dist
+*.tsbuildinfo
+shots
+.DS_Store
+.env
+.env.*
+/freebuff-sites-build/
