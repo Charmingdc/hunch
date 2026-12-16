@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Hunch — Find what is happening early</title>
     <meta name="description" content="Hunch is a browser-first discovery agent for emerging internet culture, viral memes, unusual websites, social trends and early memecoin narratives." />
+    <meta name="application-name" content="Hunch" />
     <meta name="theme-color" content="#0a0a0c" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -20,6 +21,23 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Hunch" />
+    <script>
+      /* Installed PWA / TWA users go straight to the app, even if an old start URL opens "/". */
+      (function () {
+        try {
+          var standalone =
+            (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+            window.navigator.standalone === true ||
+            document.referrer.indexOf("android-app://") === 0;
+          var path = window.location.pathname;
+          if (standalone && (path === "/" || path === "/index.html")) {
+            window.location.replace("/app" + window.location.search + window.location.hash);
+          }
+        } catch (e) {
+          /* stay on the landing page if the check fails */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

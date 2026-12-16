@@ -47,7 +47,7 @@ Restart `npm run dev` after changing `.env`. Never commit `.env` (it is gitignor
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start Vite on `0.0.0.0:3000` with the `/api/ai` and `/api/proxy` middleware. |
+| `npm run dev` | Start Vite on `0.0.0.0:3000` with the `/api/ai` and `/api/proxy` middleware. Landing page is at `/`, the app is at `/app`. |
 | `npm run build` | Typecheck with `tsc -b`, then build the production site into `dist/`. |
 | `npm run preview` | Serve the built site on port 3000 with the same API middleware. |
 | `npm run typecheck` | Run TypeScript in check-only mode. |
@@ -62,6 +62,14 @@ These exist only on the server side. They are read from `process.env` / Worker b
 | --- | --- | --- |
 | `GROQ_API_KEY` | `.env` for local dev; Worker secret for deployment | Shared Groq key for `/api/ai` free mode. Required for agent chat and AI summaries without user keys. |
 | `GROQ_MODEL` | Optional in both places | Override the free-mode Groq model. Default: `openai/gpt-oss-120b`. |
+
+## Routes and PWA launch
+
+- `/` shows the landing page (`src/components/LandingPage.tsx`). It explains the product, sources, live chat lookups, free mode and own keys, and links to the app.
+- `/app` shows the full app (agent, discoveries, settings).
+- The web manifest sets `start_url` and `id` to `/app`, so an installed PWA opens the app directly.
+- A small inline script in `index.html` checks for standalone display mode (`display-mode: standalone`, iOS `navigator.standalone`, or an `android-app://` referrer). If an installed app opens `/`, it replaces the URL with `/app` before the landing page renders.
+- The Worker and Vite both use SPA fallback, so `/app` serves `index.html` and the client router in `src/main.tsx` picks the screen.
 
 ## How free mode and own keys work
 
@@ -143,7 +151,7 @@ To add a provider: add its host to that set, add a small adapter in `src/lib/pro
 │  ├─ proxy.js             Allowlisted same-origin proxy
 │  └─ proxy.d.ts
 ├─ src/
-│  ├─ components/          Screens and UI pieces (Agent, Feed, Detail, Settings, Icons)
+│  ├─ components/          Screens and UI pieces (LandingPage, Agent, Feed, Detail, Settings, Icons)
 │  ├─ lib/
 │  │  ├─ aiConfig.ts       Free mode vs own keys resolution
 │  │  ├─ agent.ts          Agent prompt and reply parsing

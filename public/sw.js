@@ -1,5 +1,5 @@
 /* Hunch service worker: offline app shell + saved same-origin assets. */
-const VERSION = "hunch-v3";
+const VERSION = "hunch-v4";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/favicon.svg", "/icon.svg", "/og-image.png"];
 
 self.addEventListener("install", (event) => {
