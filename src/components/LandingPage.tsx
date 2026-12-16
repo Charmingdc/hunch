@@ -1,7 +1,12 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import "../landing.css";
 
 type Stage = "agent" | "feed" | "detail";
+
+function readStage(): Stage {
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === "feed" || view === "detail" ? view : "agent";
+}
 
 const Arrow = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -52,10 +57,33 @@ const STAGE_TABS: { id: Stage; label: string }[] = [
 ];
 
 export function LandingPage() {
-  const [stage, setStage] = useState<Stage>("agent");
+  const [stage, setStage] = useState<Stage>(readStage);
+
+  const chooseStage = (next: Stage) => {
+    setStage(next);
+    const url = new URL(window.location.href);
+    if (next === "agent") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  };
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const current = STAGE_TABS.findIndex((t) => t.id === stage);
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") nextIndex = (current + 1) % STAGE_TABS.length;
+    else if (e.key === "ArrowLeft") nextIndex = (current - 1 + STAGE_TABS.length) % STAGE_TABS.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = STAGE_TABS.length - 1;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const next = STAGE_TABS[nextIndex].id;
+    chooseStage(next);
+    document.getElementById(`lp-tab-${next}`)?.focus();
+  };
 
   return (
-    <div className="lp">
+    <div className="lp" id="top">
+      <a className="lp-skip" href="#main">Skip to main content</a>
       <header className="lp-header">
         <div className="lp-wrap lp-nav">
           <a className="lp-brand" href="#top" aria-label="Hunch home">
@@ -75,7 +103,7 @@ export function LandingPage() {
         </div>
       </header>
 
-      <main id="top">
+      <main id="main">
         {/* Hero */}
         <section className="lp-hero">
           <div className="lp-wrap lp-hero-grid">
@@ -107,7 +135,7 @@ export function LandingPage() {
                     hand-coded weather audio gardens on Are.na.
                   </div>
                   <div className="lp-agent-input">
-                    <span>Ask Galet anything...</span>
+                    <span>Ask Galet anything…</span>
                     <span className="lp-send"><ArrowUpRight size={13} /></span>
                   </div>
                 </div>
@@ -136,15 +164,18 @@ export function LandingPage() {
                 <span className="lp-kicker">The experience</span>
                 <h2>Ask, browse, and investigate in one quiet loop.</h2>
               </div>
-              <div className="lp-tabs" role="tablist" aria-label="Product views">
+              <div className="lp-tabs" role="tablist" aria-label="Product views" onKeyDown={onTabKeyDown}>
                 {STAGE_TABS.map((t) => (
                   <button
                     key={t.id}
+                    id={`lp-tab-${t.id}`}
                     type="button"
                     role="tab"
                     aria-selected={stage === t.id}
+                    aria-controls={`lp-panel-${t.id}`}
+                    tabIndex={stage === t.id ? 0 : -1}
                     className={stage === t.id ? "is-active" : ""}
-                    onClick={() => setStage(t.id)}
+                    onClick={() => chooseStage(t.id)}
                   >
                     {t.label}
                   </button>
@@ -154,7 +185,7 @@ export function LandingPage() {
 
             <div className="lp-stage-surface">
               {stage === "agent" && (
-                <div className="lp-stage-grid">
+                <div className="lp-stage-grid" role="tabpanel" id="lp-panel-agent" aria-labelledby="lp-tab-agent">
                   <div className="lp-stage-copy">
                     <h3>A personal companion, not a terminal.</h3>
                     <p>Start with a natural question. Hunch remembers your interests, scans niche communities, and replies with grounded findings instead of noisy link dumps.</p>
@@ -173,7 +204,7 @@ export function LandingPage() {
               )}
 
               {stage === "feed" && (
-                <div className="lp-stage-grid">
+                <div className="lp-stage-grid" role="tabpanel" id="lp-panel-feed" aria-labelledby="lp-tab-feed">
                   <div className="lp-stage-copy">
                     <h3>An editorial feed you can read in two minutes.</h3>
                     <p>Swipe left on mobile—or open the feed sidebar on desktop—to scan curated findings tagged by momentum: Emerging, Accelerating, or Established.</p>
@@ -201,7 +232,7 @@ export function LandingPage() {
               )}
 
               {stage === "detail" && (
-                <div className="lp-stage-grid">
+                <div className="lp-stage-grid" role="tabpanel" id="lp-panel-detail" aria-labelledby="lp-tab-detail">
                   <div className="lp-stage-copy">
                     <h3>Context, sources, and token observations together.</h3>
                     <p>Every finding explains why Hunch noticed it, links original discussions, and—when a cultural meme spawns a token—shows objective on-chain context with clear risk notes.</p>
