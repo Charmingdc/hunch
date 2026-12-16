@@ -833,8 +833,13 @@ button.chip:hover {
 }
 
 .msg-body p {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.msg-body p:last-child {
+  margin-bottom: 0;
 }
 
 .msg-body p:last-child {
@@ -2463,8 +2468,14 @@ input[type="radio"] {
 
 /* Agent message formatting */
 .msg-chart-wrap {
-  margin-top: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-low);
   color: var(--on);
+  display: inline-block;
+  max-width: 100%;
 }
 .msg-chart-caption {
   display: block;
@@ -2476,7 +2487,9 @@ input[type="radio"] {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 .msg-ref {
   font-size: 12px;

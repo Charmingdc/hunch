@@ -34,21 +34,31 @@ function renderInline(text: string): React.ReactNode[] {
 }
 
 function MiniChart({ values }: { values: number[] }) {
-  const w = 220;
-  const h = 64;
-  const pad = 6;
+  const w = 240;
+  const h = 72;
+  const pad = 8;
+  const innerW = w - pad * 2;
+  const innerH = h - pad * 2;
   const pts = values.map((v, i) => {
-    const x = pad + (i / Math.max(1, values.length - 1)) * (w - pad * 2);
-    const y = h - pad - v * (h - pad * 2);
+    const x = pad + (i / Math.max(1, values.length - 1)) * innerW;
+    const y = h - pad - v * innerH;
     return `${x},${y}`;
   });
+  const area = `${pad},${h - pad} ${pts.join(" ")} ${w - pad},${h - pad}`;
   return (
-    <svg className="msg-chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label="Token metric chart">
+    <svg className="msg-chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label="Token price trend">
+      <defs>
+        <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={area} fill="url(#chartFill)" />
       <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       {values.map((v, i) => {
-        const x = pad + (i / Math.max(1, values.length - 1)) * (w - pad * 2);
-        const y = h - pad - v * (h - pad * 2);
-        return <circle key={i} cx={x} cy={y} r="2.5" fill="currentColor" />;
+        const x = pad + (i / Math.max(1, values.length - 1)) * innerW;
+        const y = h - pad - v * innerH;
+        return <circle key={i} cx={x} cy={y} r="3" fill="var(--surface)" stroke="currentColor" strokeWidth="1.5" />;
       })}
     </svg>
   );
@@ -188,7 +198,7 @@ export function AgentScreen() {
                   {m.chart && m.chart.length > 0 && (
                     <div className="msg-chart-wrap">
                       <MiniChart values={m.chart} />
-                      <span className="msg-chart-caption">Novelty · Liquidity · Volume · Relevance · Recency</span>
+                      <span className="msg-chart-caption">{m.chart.length === 4 ? "Price trend · 24h → 6h → 1h → now" : "Novelty · Liquidity · Volume · Relevance · Recency"}</span>
                     </div>
                   )}
                   {m.references && m.references.length > 0 && (

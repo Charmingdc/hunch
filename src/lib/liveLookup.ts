@@ -19,6 +19,9 @@ export interface LiveLookupResult {
   context: string;
   /** Formatted, sourced text block shown as part of the chat reply. */
   text: string;
+  /** Structured token data when kind is token, for inline charts and references. */
+  token?: TokenInfo;
+  tokens?: TokenInfo[];
 }
 
 const STOP = new Set(
@@ -186,7 +189,7 @@ async function lookupToken(address: string | null, symbol: string | null, opts: 
 
   const text = lines.join("\n");
   const context = `LIVE DATA (token lookup, retrieved ${retrievedAt}, sources: ${sources.join(", ") || "DEX Screener"}):\n${text}\nUse these exact values. Do not invent missing numbers. Mention the live source and that this is market data, not financial advice.`;
-  return { kind: "token", context, text };
+  return { kind: "token", context, text, token: top[0], tokens: top };
 }
 
 async function lookupCoinTrends(opts: LiveLookupOptions): Promise<LiveLookupResult | null> {

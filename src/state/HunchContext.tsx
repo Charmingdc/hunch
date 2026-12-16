@@ -324,7 +324,6 @@ export function HunchProvider({ children }: { children: ReactNode }) {
         setThinking(false);
       };
 
-      const ai = resolveAi(p, k);
       const mode = effectiveMode(p, k);
       const captureKeywords = () => {
         const merged = applyKeywordChanges(p.keywords, localExtractKeywords(clean), []);
@@ -332,12 +331,17 @@ export function HunchProvider({ children }: { children: ReactNode }) {
         return merged.added;
       };
 
-      // Pull live provider data first so the reply can include real numbers.
+      const ai = resolveAi(p, k);
+      const groqMode = ai.provider === "groq";
+
+      // For Groq we rely on tool calling for live data, so skip the pre-fetch.
       let live: Awaited<ReturnType<typeof lookupLive>> = null;
-      try {
-        live = await lookupLive(clean, { region: p.region, pumpdataKey: k.pumpdata, history: messages });
-      } catch {
-        live = null;
+      if (!groqMode) {
+        try {
+          live = await lookupLive(clean, { region: p.region, pumpdataKey: k.pumpdata, history: messages });
+        } catch {
+          live = null;
+        }
       }
 
       // Local mirror check; the server also enforces the free limit on /api/ai.
@@ -382,7 +386,10 @@ export function HunchProvider({ children }: { children: ReactNode }) {
               : prev
           );
         }
-        await finish(live ? `${reply.reply}\n\n${live.text}` : reply.reply, false, { chart: chartData, references });
+        const finalChart = reply.chart && reply.chart.length ? reply.chart : chartData;
+        const finalRefs = reply.references && reply.references.length ? reply.references : references;
+        const body = groqMode || !live ? reply.reply : `${reply.reply}\n\n${live.text}`;
+        await finish(body, false, { chart: finalChart, references: finalRefs });
         if (merged.added.length && navigator.onLine) void refresh();
       } catch (err) {
         const added = captureKeywords();
