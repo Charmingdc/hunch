@@ -1,4 +1,5 @@
 import type { AiProviderId } from "../../types";
+import { proxiedFetch } from "../proxy";
 
 export interface AiConfig {
   provider: AiProviderId;
@@ -36,10 +37,10 @@ async function fetchWithTimeout(url: string, init: RequestInit, signal?: AbortSi
   const timer = setTimeout(() => ctrl.abort(), 45000);
   signal?.addEventListener("abort", () => ctrl.abort());
   try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
+    return await proxiedFetch(url, { ...init, signal: ctrl.signal });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw new Error("The AI request timed out.");
-    throw new Error("Could not reach the AI provider. Check your connection, or the browser blocked the request (CORS).");
+    throw new Error("Could not reach the AI provider through the proxy. Check your connection.");
   } finally {
     clearTimeout(timer);
   }
@@ -108,9 +109,9 @@ export async function testAiConnection(cfg: AiConfig): Promise<string> {
   if (cfg.provider === "groq") {
     let res: Response;
     try {
-      res = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${cfg.apiKey}` } });
+      res = await proxiedFetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${cfg.apiKey}` } });
     } catch {
-      throw new Error("Could not reach Groq. Check your connection or CORS.");
+      throw new Error("Could not reach Groq through the proxy. Check your connection.");
     }
     if (!res.ok) throw readableError(res.status, await res.text(), "groq");
     const data = await res.json();
@@ -122,9 +123,9 @@ export async function testAiConnection(cfg: AiConfig): Promise<string> {
   }
   let res: Response;
   try {
-    res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": cfg.apiKey } });
+    res = await proxiedFetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": cfg.apiKey } });
   } catch {
-    throw new Error("Could not reach Gemini. Check your connection or CORS.");
+    throw new Error("Could not reach Gemini through the proxy. Check your connection.");
   }
   if (!res.ok) throw readableError(res.status, await res.text(), "gemini");
   const data = await res.json();

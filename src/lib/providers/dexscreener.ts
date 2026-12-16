@@ -1,4 +1,5 @@
 import type { TokenInfo } from "../../types";
+import { proxiedFetch } from "../proxy";
 
 const BASE = "https://api.dexscreener.com/latest/dex";
 
@@ -40,7 +41,7 @@ export function pairToToken(p: Pair): TokenInfo | null {
 }
 
 export async function searchPairs(query: string, signal?: AbortSignal): Promise<TokenInfo[]> {
-  const res = await fetch(`${BASE}/search?q=${encodeURIComponent(query)}`, { signal });
+  const res = await proxiedFetch(`${BASE}/search?q=${encodeURIComponent(query)}`, { signal });
   if (!res.ok) throw new Error(`DEX Screener returned ${res.status}.`);
   const data = await res.json();
   const pairs: Pair[] = Array.isArray(data?.pairs) ? data.pairs : [];
@@ -62,7 +63,7 @@ export async function searchPairs(query: string, signal?: AbortSignal): Promise<
 
 /** One token with its best pair (by liquidity) across chains for a contract address. */
 export async function tokenByAddress(address: string, signal?: AbortSignal): Promise<TokenInfo | null> {
-  const res = await fetch(`${BASE}/tokens/${encodeURIComponent(address)}`, { signal });
+  const res = await proxiedFetch(`${BASE}/tokens/${encodeURIComponent(address)}`, { signal });
   if (!res.ok) throw new Error(`DEX Screener returned ${res.status}.`);
   const data = await res.json();
   const pairs: Pair[] = Array.isArray(data?.pairs) ? data.pairs : [];

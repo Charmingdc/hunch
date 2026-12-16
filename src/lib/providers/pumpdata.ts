@@ -1,5 +1,6 @@
 /* PumpData (pumpdata.fun) adapter: Solana launchpad trending coins and recent launches. */
 import type { TokenInfo } from "../../types";
+import { proxiedFetch } from "../proxy";
 
 const BASE = "https://pumpdata.fun";
 
@@ -30,7 +31,7 @@ export interface PumpDataResult {
 }
 
 export async function fetchTrending(apiKey: string, window: "1h" | "6h" | "12h" = "6h", limit = 12, signal?: AbortSignal): Promise<PumpDataResult> {
-  const res = await fetch(`${BASE}/trending.json?window=${window}&lane=both&limit=${limit}`, {
+  const res = await proxiedFetch(`${BASE}/trending.json?window=${window}&lane=both&limit=${limit}`, {
     headers: apiKey.trim() ? { "x-api-key": apiKey.trim() } : undefined,
     signal,
   });
@@ -66,7 +67,7 @@ export interface LaunchInfo {
 
 /** Recent pump.fun launches (last ~10 minutes by default). */
 export async function fetchRecentLaunches(apiKey: string, limit = 8, signal?: AbortSignal): Promise<LaunchInfo[]> {
-  const res = await fetch(`${BASE}/launches/since.json`, {
+  const res = await proxiedFetch(`${BASE}/launches/since.json`, {
     headers: apiKey.trim() ? { "x-api-key": apiKey.trim() } : undefined,
     signal,
   });

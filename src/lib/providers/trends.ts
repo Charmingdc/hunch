@@ -1,6 +1,7 @@
 /* Google Trends adapter (daily trending searches RSS).
- * NOTE: trends.google.com does not send CORS headers for browsers. The request is isolated here so a
- * lightweight proxy can replace TRENDS_URL later. Failures are reported, never hidden. */
+ * Google Trends has no CORS headers, so the request goes through the same-origin /api/proxy.
+ * Failures are reported, never hidden. */
+import { proxiedFetch } from "../proxy";
 
 const TRENDS_URL = (geo: string) => `https://trends.google.com/trending/rss?geo=${encodeURIComponent(geo)}`;
 
@@ -48,9 +49,9 @@ export async function fetchTrends(region: string, signal?: AbortSignal): Promise
   signal?.addEventListener("abort", onAbort);
   let res: Response;
   try {
-    res = await fetch(TRENDS_URL(region), { signal: ctrl.signal });
+    res = await proxiedFetch(TRENDS_URL(region), { signal: ctrl.signal });
   } catch {
-    throw new Error("Browser could not read Google Trends (CORS, blocked, or no answer). This source needs a server-side proxy in a future build.");
+    throw new Error("Could not reach Google Trends through the proxy. Check your connection and try again.");
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);

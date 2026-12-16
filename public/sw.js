@@ -1,5 +1,5 @@
 /* Hunch service worker: offline app shell + saved same-origin assets. */
-const VERSION = "hunch-v1";
+const VERSION = "hunch-v2";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/favicon.svg", "/icon.svg", "/og-image.png"];
 
 self.addEventListener("install", (event) => {
@@ -21,7 +21,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // API calls stay direct and uncached.
+  if (url.origin !== self.location.origin) return; // External API calls bypass the worker.
+  if (url.pathname.startsWith("/api/")) return; // Proxy responses are never cached.
 
   if (req.mode === "navigate") {
     event.respondWith(

@@ -594,7 +594,7 @@ export function SettingsScreen() {
             <li>Copy the key starting with <code>monid_live_</code> (shown once).</li>
             <li>In Hunch, paste it into Settings → API keys → <strong>Monid API key</strong> and save.</li>
           </ol>
-          <p className="field-help">Hunch calls the free social search endpoints (<code>/free/x/search</code>, <code>/free/reddit/search</code>). Monid allows 50 free social calls/hour and 200/day across Reddit, TikTok and YouTube (50/hour for X). Limits reset at 00:00 UTC. If your browser blocks the call (CORS), the Sources panel will show the error; this integration is ready for a future lightweight proxy.</p>
+          <p className="field-help">Hunch calls the free social search endpoints (<code>/free/x/search</code>, <code>/free/reddit/search</code>). Monid allows 50 free social calls/hour and 200/day across Reddit, TikTok and YouTube (50/hour for X). Limits reset at 00:00 UTC. Requests go through Hunch's small same-origin proxy, so browser CORS blocks do not stop the lookup. If the call still fails, the Sources panel shows the error.</p>
         </div>
         <div className="guide">
           <h3>PumpData — Solana launches (optional key)</h3>

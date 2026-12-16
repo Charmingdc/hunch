@@ -1,4 +1,5 @@
 import type { TokenInfo } from "../../types";
+import { proxiedFetch } from "../proxy";
 
 const BASE = "https://api.geckoterminal.com/api/v2";
 
@@ -53,7 +54,7 @@ export function mapNewPool(pool: Pool): TokenInfo | null {
 }
 
 export async function fetchNewPools(network = "solana", signal?: AbortSignal): Promise<TokenInfo[]> {
-  const res = await fetch(`${BASE}/networks/${network}/new_pools?page=1`, {
+  const res = await proxiedFetch(`${BASE}/networks/${network}/new_pools?page=1`, {
     headers: { Accept: "application/json;version=20230302" },
     signal,
   });

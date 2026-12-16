@@ -1,6 +1,7 @@
 /* Monid social discovery adapter. Uses the free social endpoints on api.monid.ai with a user-supplied key.
- * If Monid blocks browser CORS, replace `MONID_BASE` with a future lightweight proxy URL. */
+ * Requests go through the same-origin /api/proxy to avoid browser CORS blocks. */
 import type { Evidence } from "../../types";
+import { proxiedFetch } from "../proxy";
 
 const MONID_BASE = "https://api.monid.ai";
 const MONID_PROVIDER = "sft"; // Monid social tools provider slug
@@ -79,7 +80,7 @@ function normalize(raw: Record<string, unknown>, platform: SocialPlatform, index
 async function pollRun(runId: string, apiKey: string): Promise<unknown> {
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 2500));
-    const res = await fetch(`${MONID_BASE}/v1/runs/${runId}`, { headers: { Authorization: `Bearer ${apiKey}` } });
+    const res = await proxiedFetch(`${MONID_BASE}/v1/runs/${runId}`, { headers: { Authorization: `Bearer ${apiKey}` } });
     if (!res.ok) throw new Error(`Monid run status error ${res.status}`);
     const data = await res.json();
     if (["COMPLETED", "FAILED", "BLOCKED", "STOPPED", "TIMED_OUT"].includes(data.status)) {
@@ -98,7 +99,7 @@ export async function searchSocial(
   signal?: AbortSignal
 ): Promise<SocialPost[]> {
   if (!apiKey.trim()) throw new Error("No Monid API key set.");
-  const res = await fetch(`${MONID_BASE}/v1/run`, {
+  const res = await proxiedFetch(`${MONID_BASE}/v1/run`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
