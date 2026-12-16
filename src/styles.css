@@ -2415,38 +2415,61 @@ input[type="radio"] {
 /* Discovery quick filters */
 .feed-filters {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  margin: 12px 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0 6px;
+  align-items: center;
+}
+.feed-filters .feed-filter-input {
+  grid-column: 1 / -1;
 }
 @media (min-width: 640px) {
   .feed-filters {
     grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
   }
+  .feed-filters .feed-filter-input {
+    grid-column: auto;
+  }
 }
 .feed-filter-input,
 .feed-filter-select {
-  padding: 8px 10px;
-  border: 1px solid var(--border, #e5e5e5);
-  border-radius: 8px;
-  background: var(--surface, #fff);
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-low);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--on);
+  width: 100%;
+  min-width: 0;
+  transition: border-color var(--t-state), background var(--t-state);
+}
+.feed-filter-input::placeholder {
+  color: var(--on-variant);
+}
+.feed-filter-input:focus,
+.feed-filter-select:focus {
+  outline: none;
+  border-color: var(--line-strong);
+  background: var(--surface);
 }
 .feed-low-toggle {
-  margin: 4px 0 8px;
-  font-size: 13px;
+  margin: 2px 0 8px;
+  font-size: 12.5px;
+}
+.feed-low-toggle .link-btn {
+  font-size: 12.5px;
 }
 
 /* Agent message formatting */
 .msg-chart-wrap {
   margin-top: 8px;
-  color: var(--accent, #2563eb);
+  color: var(--on);
 }
 .msg-chart-caption {
   display: block;
   font-size: 11px;
-  color: var(--muted, #666);
+  color: var(--on-variant);
   margin-top: 2px;
 }
 .msg-refs {
@@ -2458,8 +2481,8 @@ input[type="radio"] {
 .msg-ref {
   font-size: 12px;
   padding: 4px 8px;
-  border: 1px solid var(--border, #e5e5e5);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface, #fff);
+  background: var(--surface-low);
   cursor: pointer;
 }
