@@ -361,9 +361,20 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       const tokenDiscovery = symMatch
         ? discoveriesRef.current.find((d) => d.kind === "token" && d.token?.symbol?.toLowerCase() === symMatch[1].toLowerCase())
         : undefined;
-      const chartData = tokenDiscovery?.tokenScore
+      let chartData = tokenDiscovery?.tokenScore
         ? [tokenDiscovery.tokenScore.novelty, tokenDiscovery.tokenScore.liquidity, tokenDiscovery.tokenScore.volume, tokenDiscovery.tokenScore.relevance, tokenDiscovery.tokenScore.recency]
         : undefined;
+      // Build an inline chart from live token price changes when available.
+      if (!chartData && live?.token && live.token.priceUsd !== undefined) {
+        const c24 = live.token.priceChange24h ?? 0;
+        const c6 = live.token.priceChange6h ?? 0;
+        const c1 = live.token.priceChange1h ?? 0;
+        const series = [c24, c6, c1, 0];
+        const min = Math.min(...series);
+        const max = Math.max(...series);
+        const span = max - min;
+        if (span > 0) chartData = series.map((v) => (v - min) / span);
+      }
       const references = tokenDiscovery ? [{ id: tokenDiscovery.id, title: tokenDiscovery.title }] : undefined;
 
       try {

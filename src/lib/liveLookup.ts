@@ -314,6 +314,13 @@ async function lookupMemeTrends(): Promise<LiveLookupResult | null> {
 
 export async function lookupLive(message: string, opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
   if (!navigator.onLine) return null;
+  // Skip live lookups for messages with no token/price/trend signal, so greetings
+  // and general chat do not trigger coin price fetches.
+  const hasSignal =
+    /\$[a-zA-Z]/.test(message) ||
+    extractAddresses(message).length > 0 ||
+    /\b(price|token|coin|ticker|contract|ca|meme|trend|trending|chart|liquidity|volume|market|dex|solana|pump|bonk|sol|trending)\b/i.test(message);
+  if (!hasSignal && !isFollowUp(message)) return null;
   const addresses = extractAddresses(message);
   const symbols = extractSymbols(message);
   // Follow-up: reuse a symbol from history if nothing found.

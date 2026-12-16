@@ -139,7 +139,7 @@ export const DEFAULT_PREFS: Preferences = {
   theme: "system",
   aiProvider: "groq",
   groqModel: "openai/gpt-oss-120b",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
   keywords: ["viral websites", "internet experiments", "memes", "internet culture", "AI", "memecoin"],
   refreshMinutes: 0,
   region: "US",
@@ -157,6 +157,7 @@ export const GROQ_MODELS = [
 ];
 
 export const GEMINI_MODELS = [
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite", note: "Latest · free tier" },
   { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", note: "Fast · free tier available" },
   { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", note: "Lightest · free tier" },
   { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", note: "Stronger reasoning · lower free limits" },

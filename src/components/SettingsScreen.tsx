@@ -292,7 +292,7 @@ export function SettingsScreen() {
             <span className="field-label">Custom model ID (optional)</span>
             <input
               value={isPreset ? "" : model}
-              placeholder={prefs.aiProvider === "groq" ? "e.g. openai/gpt-oss-20b" : "e.g. gemini-2.5-flash"}
+              placeholder={prefs.aiProvider === "groq" ? "e.g. openai/gpt-oss-20b" : "e.g. gemini-3.5-flash-lite"}
               onChange={(e) => {
                 const v = e.target.value.trim();
                 if (prefs.aiProvider === "groq") updatePrefs({ groqModel: v });
@@ -653,7 +653,7 @@ export function SettingsScreen() {
             <li>Click <strong>Create API key</strong> and choose a Google Cloud project (or let it create one).</li>
             <li>Copy the key that starts with <code>AIza</code>.</li>
             <li>In Hunch, open Settings → API keys, paste it into <strong>Gemini API key</strong> and tap Save AI keys.</li>
-            <li>Open Settings → AI provider, switch to <strong>Gemini</strong>, pick a model such as <code>gemini-2.5-flash</code> and tap <strong>Test connection</strong>.</li>
+            <li>Open Settings → AI provider, switch to <strong>Gemini</strong>, pick a model such as <code>gemini-3.5-flash-lite</code> and tap <strong>Test connection</strong>.</li>
           </ol>
           <p className="field-help">Free tier limits depend on your project and model. Flash and Flash Lite have the most generous limits. Enable billing only if you want higher quotas.</p>
         </div>
