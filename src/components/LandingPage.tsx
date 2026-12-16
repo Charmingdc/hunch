@@ -1,385 +1,325 @@
-import { useEffect, useState } from "react";
-import {
-  IconAgent,
-  IconCheck,
-  IconChevronRight,
-  IconExternal,
-  IconFeed,
-  IconInfo,
-  IconInstall,
-  IconKey,
-  IconShield,
-} from "./Icons";
+import { useState } from "react";
+import "../landing.css";
 
-interface InstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
+type Stage = "agent" | "feed" | "detail";
 
-const SOURCES = ["Google Trends", "DEX Screener", "GeckoTerminal", "PumpData", "Hacker News", "Lemmy", "Mastodon", "GitHub"];
+const Arrow = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </svg>
+);
 
-const FEATURES = [
-  {
-    Icon: IconAgent,
-    title: "Galet, your discovery agent",
-    text: "Talk naturally. Your agent turns interests into keywords, follows live coin and trend data, and keeps the feed focused on what you care about.",
-  },
-  {
-    Icon: IconFeed,
-    title: "A calm, swipeable feed",
-    text: "Trend discovery and token discovery run on their own. New findings are ranked by novelty, velocity, spread, relevance and recency.",
-  },
-  {
-    Icon: IconInfo,
-    title: "Details with evidence",
-    text: "Open any card for the explanation, signals, related items, research notes, risks and token data. Every source shows its link and retrieval time.",
-  },
+const ArrowUpRight = ({ size = 15 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 17L17 7M8 7h9v9" />
+  </svg>
+);
+
+const Logo = ({ size = 26 }: { size?: number }) => (
+  <img src="/icon.svg" alt="" width={size} height={size} className="lp-logo" />
+);
+
+const HERO_FINDINGS = [
+  { art: "a", tag: "Accelerating", time: "2h ago", title: "The “Quiet Pebble” phenomenon", meta: "Farcaster · $PEBBLE narrative" },
+  { art: "b", tag: "Emerging", time: "38m ago", title: "Slow-web audio gardens", meta: "Are.na · Unusual websites" },
+  { art: "c", tag: "Emerging", time: "4h ago", title: "Local-first micro-agents on e-ink", meta: "GitHub · AI hardware" },
 ];
 
-const PRINCIPLES = [
-  { Icon: IconShield, title: "Sources on every card", text: "Each finding names its provider, links to the original item and shows when it was pulled." },
-  { Icon: IconInfo, title: "No invented findings", text: "When a provider fails or is empty, Hunch says so. It does not fill the gap with made-up items." },
-  { Icon: IconAgent, title: "Honest about time", text: "Hunch only pulls while it is open. It does not pretend to watch the web when you close it." },
-  { Icon: IconKey, title: "Keys stay on your device", text: "API keys live in this browser only. Free mode works on load without any key." },
+const FINDS = [
+  { title: "Internet culture", text: "Memes, viral jokes, slang, online personalities and emerging communities." },
+  { title: "Interesting corners of the internet", text: "Unusual websites, experiments, creative projects and things gaining unexpected attention." },
+  { title: "Emerging narratives", text: "Technology, AI, social trends and conversations spreading across platforms." },
+  { title: "Early memecoin narratives", text: "Discover the internet culture and conversations surrounding emerging tokens." },
 ];
 
-const FAQ = [
-  {
-    q: "Do I need an API key to use Hunch?",
-    a: "No. Free mode works on first load with a shared AI key on the server and public data sources. You can add your own Groq, Gemini or Monid key later for higher limits and extra social results.",
-  },
-  {
-    q: "Is Hunch free?",
-    a: "Yes. Free mode has small daily limits that are enforced on the server: 40 agent messages and 12 AI summaries per day. Your own keys remove the Hunch AI limit; your provider's limits still apply.",
-  },
-  {
-    q: "Can I install it as an app?",
-    a: "Yes. Hunch is an installable PWA. On Android or desktop Chrome and Edge use the browser menu or the install button. On iPhone or iPad use Share, then Add to Home Screen. The installed app opens straight to the app screen.",
-  },
-  {
-    q: "Does Hunch monitor the web when it is closed?",
-    a: "No. Discovery runs only while the app is open. There is no background server watching for you, and there are no push alerts after you close it.",
-  },
-  {
-    q: "Does the agent use live data in chat?",
-    a: "Yes. Ask about a coin, a contract address or what is trending, and the agent calls live providers such as DEX Screener, PumpData and Google Trends. The reply includes the data with its source and time.",
-  },
-  {
-    q: "Is any of this financial advice?",
-    a: "No. Hunch is a research and discovery tool. Memecoins are extremely volatile and can lose all value. Always check a contract on a block explorer before any action.",
-  },
+const STEPS = [
+  { n: "01", title: "Tell Hunch what interests you.", text: "Describe the topics, communities and internet activity you want to follow." },
+  { n: "02", title: "Hunch investigates.", text: "Your agent looks for emerging conversations, unusual activity and interesting discoveries." },
+  { n: "03", title: "Explore what it finds.", text: "Read the context, inspect sources and investigate related trends and tokens." },
 ];
 
-function Brand() {
-  return (
-    <a className="landing-brand" href="/" aria-label="Hunch home">
-      <img src="/icon.svg" alt="" width={30} height={30} />
-      <span>Hunch</span>
-      <em>Early</em>
-    </a>
-  );
-}
+const REASONS = [
+  { title: "Beyond conventional trending lists", text: "Spot cultural shifts in small forums, repositories, and creative channels before algorithmic feeds amplify them." },
+  { title: "Context instead of isolated metrics", text: "See the original discussions, creators, and story behind a signal—never just raw numbers without meaning." },
+  { title: "Culture and token discovery together", text: "Understand the memes and communities around emerging tokens, presented calmly with transparent observations." },
+  { title: "Shaped around your interests", text: "Name your companion, refine your topics in plain language, and bring your own AI model whenever you want." },
+];
+
+const STAGE_TABS: { id: Stage; label: string }[] = [
+  { id: "agent", label: "01 Agent" },
+  { id: "feed", label: "02 Feed" },
+  { id: "detail", label: "03 Detail" },
+];
 
 export function LandingPage() {
-  const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
-  const [note, setNote] = useState("");
-
-  useEffect(() => {
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setInstallEvent(e as InstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, []);
-
-  const install = async () => {
-    if (!installEvent) {
-      setNote("Open Hunch, then use your browser menu: Install app (or Share, then Add to Home Screen on iPhone).");
-      return;
-    }
-    await installEvent.prompt();
-    try {
-      await installEvent.userChoice;
-    } finally {
-      setInstallEvent(null);
-      setNote("");
-    }
-  };
+  const [stage, setStage] = useState<Stage>("agent");
 
   return (
-    <div className="landing">
-      <header className="landing-header">
-        <nav className="landing-nav" aria-label="Landing navigation">
-          <Brand />
-          <div className="landing-links">
-            <a href="#how">How it works</a>
-            <a href="#live">Live data</a>
-            <a href="#free">Free mode</a>
-            <a href="#faq">FAQ</a>
-          </div>
-          <a className="btn btn-primary landing-nav-cta" href="/app">
-            Open app <IconChevronRight size={16} />
+    <div className="lp">
+      <header className="lp-header">
+        <div className="lp-wrap lp-nav">
+          <a className="lp-brand" href="#top" aria-label="Hunch home">
+            <Logo />
+            <span>Hunch</span>
           </a>
-        </nav>
+          <nav className="lp-links" aria-label="Landing navigation">
+            <a href="#product">Product</a>
+            <a href="#what-it-finds">What it finds</a>
+            <a href="#how-it-works">How it works</a>
+            <a href="#why-hunch">Why Hunch</a>
+          </nav>
+          <div className="lp-nav-actions">
+            <a className="lp-open" href="/app">Open app</a>
+            <a className="lp-btn lp-btn-dark lp-btn-sm" href="/app">Try Hunch</a>
+          </div>
+        </div>
       </header>
 
-      <main>
-        <section className="landing-hero">
-          <span className="eyebrow">Discovery agent for internet culture</span>
-          <h1 className="landing-title">
-            Something’s happening.
-            <br />
-            Find it early.
-          </h1>
-          <p className="landing-lede">
-            Hunch is a calm, personal agent for emerging internet culture, viral memes, unusual websites, social trends and early
-            memecoin narratives. It pulls live signals together, shows the source, and keeps the noise out.
-          </p>
-          <div className="landing-actions">
-            <a className="btn btn-primary landing-btn" href="/app">
-              Open Hunch <IconChevronRight size={16} />
-            </a>
-            <button type="button" className="btn landing-btn" onClick={() => void install()}>
-              <IconInstall size={17} /> Install app
-            </button>
-          </div>
-          <p className="landing-meta">Free mode works on load · No account · API keys optional</p>
-          {note && (
-            <p className="landing-note" role="status">
-              {note}
-            </p>
-          )}
-
-          <div className="landing-window" aria-hidden="true">
-            <div className="landing-window-bar">
-              <span />
-              <span />
-              <span />
-              <em>hunch — your agent</em>
-            </div>
-            <div className="landing-preview">
-              <div className="landing-pane landing-pane-chat">
-                <div className="landing-pane-label">Galet · discovery agent</div>
-                <div className="lp-bubble lp-user">Lookup the coin $native</div>
-                <div className="lp-bubble lp-bot">
-                  <strong>$NATIVE on Ethereum</strong>
-                  <p>Price $0.0629 · Liquidity $31.46M · Market value $62.91M</p>
-                  <span>Contract 0x1fb3…2009 · DEX Screener · live</span>
-                </div>
-                <div className="lp-bubble lp-user">What’s its ca?</div>
-                <div className="lp-bubble lp-bot">
-                  <p>Contract: 0x1fb3407b2046ef22288ad124ff150e9eF0bD2009</p>
-                  <span>Live token lookup · market data, not financial advice</span>
-                </div>
+      <main id="top">
+        {/* Hero */}
+        <section className="lp-hero">
+          <div className="lp-wrap lp-hero-grid">
+            <div className="lp-hero-copy">
+              <h1>Something’s happening.</h1>
+              <p>
+                There’s always something happening on the internet. Hunch is a personal AI discovery agent that finds emerging culture,
+                unusual websites, and early narratives before they become mainstream.
+              </p>
+              <div className="lp-actions">
+                <a className="lp-btn lp-btn-dark" href="/app">
+                  Try Hunch <ArrowUpRight />
+                </a>
+                <a className="lp-btn lp-btn-ghost" href="#product">See how it works</a>
               </div>
-              <div className="landing-pane landing-pane-feed">
-                <div className="landing-pane-label">Discoveries · ranked feed</div>
-                <div className="lp-card">
-                  <span className="lp-tag">Token · DEX Screener</span>
-                  <strong>New pair on Solana · 4h old</strong>
-                  <p>$84K liquidity · $310K 24h volume · 12% of market value</p>
+            </div>
+
+            <div className="lp-agent-card" aria-label="Hunch agent preview">
+              <div className="lp-agent-head">
+                <span className="lp-agent-name"><Logo size={18} /> Galet <em>·</em> Personal agent</span>
+                <span className="lp-live">Live scan</span>
+              </div>
+              <div className="lp-agent-body">
+                <div className="lp-agent-chat">
+                  <div className="lp-prompt">What’s quietly gaining traction outside mainstream feeds?</div>
+                  <div className="lp-reply">
+                    <strong>Galet</strong>
+                    Two distinct clusters formed in the last 4 hours: a minimalist black-stone reaction meme crossing into Solana, and
+                    hand-coded weather audio gardens on Are.na.
+                  </div>
+                  <div className="lp-agent-input">
+                    <span>Ask Galet anything...</span>
+                    <span className="lp-send"><ArrowUpRight size={13} /></span>
+                  </div>
                 </div>
-                <div className="lp-card">
-                  <span className="lp-tag">Trend · Google Trends</span>
-                  <strong>Rising searches in the US</strong>
-                  <p>Search volume, linked coverage and region attached to each item.</p>
-                </div>
-                <div className="lp-card">
-                  <span className="lp-tag">Social · Hacker News</span>
-                  <strong>Public posts people are sharing now</strong>
-                  <p>Hacker News, Lemmy, Mastodon and GitHub in free mode.</p>
+                <div className="lp-agent-feed">
+                  {HERO_FINDINGS.map((f) => (
+                    <a key={f.title} className="lp-finding" href="/app">
+                      <span className={`lp-thumb lp-thumb-${f.art}`} aria-hidden="true" />
+                      <span className="lp-finding-text">
+                        <span className="lp-finding-meta"><b>{f.tag}</b> · {f.time}</span>
+                        <strong>{f.title}</strong>
+                        <small>{f.meta}</small>
+                      </span>
+                    </a>
+                  ))}
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="landing-sources" aria-label="Live data sources">
-          <div className="landing-source-box">
-            <span className="eyebrow">Live sources · no mock data</span>
-            <div className="landing-source-row">
-              {SOURCES.map((s) => (
-                <span key={s} className="landing-source">
-                  {s}
-                </span>
+        {/* Product showcase */}
+        <section id="product" className="lp-section lp-section-white lp-border-top">
+          <div className="lp-wrap">
+            <div className="lp-stage-head">
+              <div>
+                <span className="lp-kicker">The experience</span>
+                <h2>Ask, browse, and investigate in one quiet loop.</h2>
+              </div>
+              <div className="lp-tabs" role="tablist" aria-label="Product views">
+                {STAGE_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={stage === t.id}
+                    className={stage === t.id ? "is-active" : ""}
+                    onClick={() => setStage(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lp-stage-surface">
+              {stage === "agent" && (
+                <div className="lp-stage-grid">
+                  <div className="lp-stage-copy">
+                    <h3>A personal companion, not a terminal.</h3>
+                    <p>Start with a natural question. Hunch remembers your interests, scans niche communities, and replies with grounded findings instead of noisy link dumps.</p>
+                    <a className="lp-text-link" href="/app">Preview Agent Home <Arrow size={15} /></a>
+                  </div>
+                  <div className="lp-panel">
+                    <div className="lp-panel-title"><Logo size={26} /> What’s catching your attention?</div>
+                    <div className="lp-chip-grid">
+                      <span>Find emerging internet memes.</span>
+                      <span>Discover unusual websites gaining attention.</span>
+                      <span>Track early Solana meme narratives.</span>
+                      <span>Watch for new AI-related trends.</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {stage === "feed" && (
+                <div className="lp-stage-grid">
+                  <div className="lp-stage-copy">
+                    <h3>An editorial feed you can read in two minutes.</h3>
+                    <p>Swipe left on mobile—or open the feed sidebar on desktop—to scan curated findings tagged by momentum: Emerging, Accelerating, or Established.</p>
+                    <a className="lp-text-link" href="/app">Preview Discovery Feed <Arrow size={15} /></a>
+                  </div>
+                  <div className="lp-feed-grid">
+                    <article className="lp-feed-card">
+                      <span className="lp-feed-art lp-thumb-a" aria-hidden="true" />
+                      <div>
+                        <span className="lp-feed-meta">Farcaster · Accelerating</span>
+                        <strong>The “Quiet Pebble” phenomenon</strong>
+                        <p>Minimalist reaction meme crossing into indie web apps.</p>
+                      </div>
+                    </article>
+                    <article className="lp-feed-card">
+                      <span className="lp-feed-art lp-thumb-b" aria-hidden="true" />
+                      <div>
+                        <span className="lp-feed-meta">Are.na · Emerging</span>
+                        <strong>Slow-web audio gardens</strong>
+                        <p>Hand-coded sites playing weather-synced field recordings.</p>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              )}
+
+              {stage === "detail" && (
+                <div className="lp-stage-grid">
+                  <div className="lp-stage-copy">
+                    <h3>Context, sources, and token observations together.</h3>
+                    <p>Every finding explains why Hunch noticed it, links original discussions, and—when a cultural meme spawns a token—shows objective on-chain context with clear risk notes.</p>
+                    <a className="lp-text-link" href="/app">Preview Discovery Detail <Arrow size={15} /></a>
+                  </div>
+                  <div className="lp-panel lp-detail">
+                    <div className="lp-detail-top">
+                      <span>Why Hunch noticed it</span>
+                      <em>4.2x mention velocity</em>
+                    </div>
+                    <p>Cross-platform mentions jumped 4.2x across Farcaster, niche design Discords, and GitHub before mainstream coverage.</p>
+                    <div className="lp-detail-foot">
+                      <span>Quiet Pebble ($PEBBLE) · Solana</span>
+                      <em>Liquidity $142.8k · NFA</em>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* What Hunch finds */}
+        <section id="what-it-finds" className="lp-section lp-border-top">
+          <div className="lp-wrap lp-finds-grid">
+            <div>
+              <span className="lp-kicker">What Hunch finds</span>
+              <h2>Signals from the edges of the web.</h2>
+            </div>
+            <div className="lp-finds-list">
+              {FINDS.map((f) => (
+                <div key={f.title} className="lp-finds-row">
+                  <h3>{f.title}</h3>
+                  <p>{f.text}</p>
+                </div>
               ))}
             </div>
           </div>
         </section>
 
-        <section id="how" className="landing-section">
-          <div className="landing-section-head">
-            <span className="eyebrow">How it works</span>
-            <h2>One quiet place to catch what is next.</h2>
-            <p>Three simple parts work together: an agent, a swipeable feed and evidence-first details.</p>
-          </div>
-          <div className="landing-grid-3">
-            {FEATURES.map(({ Icon, title, text }) => (
-              <article key={title} className="landing-card">
-                <span className="landing-icon">
-                  <Icon size={20} />
-                </span>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section id="live" className="landing-section landing-split">
-          <div>
-            <span className="eyebrow">Live data in chat</span>
-            <h2>Ask about a coin. Get real numbers, not guesses.</h2>
-            <p className="landing-copy">
-              The agent does not rely on memory for market data. It calls live providers when your question needs them and returns the
-              figures as part of the answer.
-            </p>
-            <ul className="landing-checks">
-              <li>
-                <span className="landing-check"><IconCheck size={12} /></span>
-                <span>Look up a symbol like <code>$native</code>, a token name or a contract address.</span>
-              </li>
-              <li>
-                <span className="landing-check"><IconCheck size={12} /></span>
-                <span>Ask follow-ups like “what’s its ca” and Hunch reuses the token from the chat.</span>
-              </li>
-              <li>
-                <span className="landing-check"><IconCheck size={12} /></span>
-                <span>Ask what is trending for live Google Trends and PumpData token trends.</span>
-              </li>
-            </ul>
-          </div>
-          <div className="landing-reply">
-            <div className="landing-reply-head">
-              <span className="eyebrow">Example reply</span>
-              <span className="badge">Live</span>
-            </div>
-            <p className="landing-reply-line">
-              <strong>You</strong> Lookup the coin $native
-            </p>
-            <div className="landing-reply-block">
-              <p>The $NATIVE token on Ethereum is priced at $0.0629, with $31.46M liquidity and a $62.91M market value.</p>
-              <div className="landing-reply-data">
-                <span>Live token data · DEX Screener · retrieved 07:35 UTC</span>
-                <strong>$NATIVE on Ethereum · uniswap</strong>
-                <span>Contract: 0x1fb3407b2046ef22288ad124ff150e9eF0bD2009</span>
-                <span>Market data only, not financial advice.</span>
-              </div>
+        {/* How it works */}
+        <section id="how-it-works" className="lp-section lp-section-white lp-border-top">
+          <div className="lp-wrap">
+            <span className="lp-kicker">How it works</span>
+            <h2>Three steps from curiosity to context.</h2>
+            <div className="lp-steps">
+              {STEPS.map((s) => (
+                <div key={s.n} className="lp-step">
+                  <span className="lp-step-n">{s.n}</span>
+                  <h3>{s.title}</h3>
+                  <p>{s.text}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        <section id="free" className="landing-section">
-          <div className="landing-section-head">
-            <span className="eyebrow">Free mode and your own keys</span>
-            <h2>Works on load. Better with keys, if you want.</h2>
-            <p>No setup is required to start. Free mode covers the full loop; your own keys add headroom and more social sources.</p>
-          </div>
-          <div className="landing-mode-grid">
-            <article className="landing-mode-card landing-mode-free">
-              <div className="landing-mode-head">
-                <h3>Free mode</h3>
-                <span className="badge badge-token">Default</span>
-              </div>
-              <ul className="landing-list">
-                <li>Works on first load with no key and no account.</li>
-                <li>Agent chat and AI summaries use a shared server key.</li>
-                <li>40 agent messages and 12 AI summaries per day, enforced on the server.</li>
-                <li>Public social sources: Hacker News, Lemmy, Mastodon and GitHub.</li>
-                <li>Google Trends, DEX Screener, GeckoTerminal and PumpData.</li>
-                <li>Live coin and trend lookups in chat.</li>
-              </ul>
-            </article>
-            <article className="landing-mode-card">
-              <div className="landing-mode-head">
-                <h3>Your own keys</h3>
-                <span className="badge">Optional</span>
-              </div>
-              <ul className="landing-list">
-                <li>Add a free Groq or Gemini key for AI.</li>
-                <li>Hunch's AI daily limits do not apply. Provider limits still do.</li>
-                <li>Add Monid for X and more Reddit results.</li>
-                <li>Switch back to free mode any time. Saved keys stay saved.</li>
-                <li>Keys are stored in this browser only.</li>
-                <li>A small chip under the chat shows which mode is active.</li>
-              </ul>
-            </article>
-          </div>
-        </section>
-
-        <section className="landing-section landing-principles">
-          <div className="landing-section-head">
-            <span className="eyebrow">What Hunch stands for</span>
-            <h2>Calm by design. Honest by default.</h2>
-          </div>
-          <div className="landing-principles-grid">
-            {PRINCIPLES.map(({ Icon, title, text }) => (
-              <article key={title} className="landing-principle">
-                <Icon size={18} />
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section id="faq" className="landing-section">
-          <div className="landing-section-head">
-            <span className="eyebrow">Questions</span>
-            <h2>Good to know before you start.</h2>
-          </div>
-          <div className="landing-faq">
-            {FAQ.map((item) => (
-              <details key={item.q}>
-                <summary>{item.q}</summary>
-                <p>{item.a}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-
-        <section className="landing-cta-wrap">
-          <div className="landing-cta">
-            <img src="/icon.svg" alt="" width={56} height={56} />
-            <h2>Something’s happening. Go find it.</h2>
-            <p>Open the app and let Galet pull the first findings for you.</p>
-            <div className="landing-actions">
-              <a className="btn btn-primary landing-btn" href="/app">
-                Open Hunch <IconChevronRight size={16} />
-              </a>
-              <button type="button" className="btn landing-btn" onClick={() => void install()}>
-                <IconInstall size={17} /> Install app
-              </button>
+        {/* Why Hunch */}
+        <section id="why-hunch" className="lp-section lp-border-top">
+          <div className="lp-wrap lp-why-grid">
+            <div className="lp-why-copy">
+              <span className="lp-kicker">Why Hunch</span>
+              <h2>Not another trending page or token screener.</h2>
+              <p>Hunch connects internet culture with emerging narratives, helping you understand what is gaining attention and why—long before it hits a leaderboard.</p>
             </div>
-            <p className="landing-meta">Free mode · no account · not financial advice</p>
-            {note && (
-              <p className="landing-note" role="status">
-                {note}
-              </p>
-            )}
+            <div className="lp-why-grid2">
+              {REASONS.map((r) => (
+                <div key={r.title} className="lp-why-item">
+                  <h3>{r.title}</h3>
+                  <p>{r.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Final CTA */}
+        <section className="lp-section lp-section-white lp-border-top lp-cta">
+          <div className="lp-wrap lp-cta-inner">
+            <Logo size={28} />
+            <h2>Trust your hunch.</h2>
+            <p>The next interesting thing is already happening somewhere.</p>
+            <a className="lp-btn lp-btn-dark" href="/app">Start discovering <Arrow size={15} /></a>
           </div>
         </section>
       </main>
 
-      <footer className="landing-footer">
-        <div className="landing-footer-inner">
-          <div className="landing-footer-brand">
-            <Brand />
-            <p>Calm discovery for internet culture, trends and early narratives.</p>
+      <footer className="lp-footer lp-border-top">
+        <div className="lp-wrap">
+          <div className="lp-footer-grid">
+            <div className="lp-footer-brand">
+              <div className="lp-footer-mark"><Logo size={22} /><span>Hunch</span></div>
+              <p>Something’s happening. A personal AI discovery agent for emerging internet culture, unusual websites, and early narratives.</p>
+            </div>
+            <div className="lp-footer-col">
+              <span>Product</span>
+              <a href="/app">Onboarding</a>
+              <a href="/app">Agent Home</a>
+              <a href="/app">Discovery Feed</a>
+              <a href="/app">Settings</a>
+            </div>
+            <div className="lp-footer-col">
+              <span>Resources</span>
+              <a href="https://github.com/Charmingdc/hunch#readme" target="_blank" rel="noreferrer noopener">Documentation &amp; BYOK</a>
+              <a href="#privacy">Privacy</a>
+              <a href="#terms">Terms</a>
+            </div>
+            <div className="lp-footer-col">
+              <span>Social</span>
+              <a href="https://github.com/Charmingdc/hunch" target="_blank" rel="noreferrer noopener">GitHub</a>
+              <a href="https://x.com" target="_blank" rel="noreferrer noopener">X (Twitter)</a>
+              <a href="https://farcaster.xyz" target="_blank" rel="noreferrer noopener">Farcaster</a>
+            </div>
           </div>
-          <div className="landing-footer-links">
-            <a href="/app">Open app</a>
-            <a href="#how">How it works</a>
-            <a href="#free">Free mode</a>
-            <a href="https://github.com/Charmingdc/hunch" target="_blank" rel="noreferrer noopener">
-              GitHub <IconExternal size={13} />
-            </a>
+          <div className="lp-footer-base">
+            <span>© 2026 Hunch. All rights reserved.</span>
+            <span>Informational discovery only · Not financial advice</span>
           </div>
-        </div>
-        <div className="landing-footer-base">
-          <span>© 2026 Hunch · React + TypeScript PWA</span>
-          <span>Not financial advice. Memecoins are very high risk.</span>
         </div>
       </footer>
     </div>
