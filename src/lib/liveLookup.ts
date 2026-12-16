@@ -12,10 +12,11 @@ export interface LiveLookupOptions {
   region: string;
   pumpdataKey: string;
   history: ChatMessage[];
+  chainFilter?: string;
 }
 
 export interface LiveLookupResult {
-  kind: "token" | "trends";
+  kind: "token" | "trends" | "currency";
   /** Context block passed to the AI so its reply is grounded in live data. */
   context: string;
   /** Formatted, sourced text block shown as part of the chat reply. */
@@ -217,9 +218,17 @@ async function lookupTokens(addresses: string[], symbols: string[], opts: LiveLo
     if (top.length >= 6) break;
   }
 
+  // Honor an optional chain filter (e.g. "solana") when present.
+  let finalTokens = top;
+  if (opts.chainFilter) {
+    const cf = opts.chainFilter.toLowerCase();
+    const filtered = top.filter((t) => t.chain.toLowerCase() === cf);
+    if (filtered.length) finalTokens = filtered;
+  }
+
   const label = `Live token data · ${sources.join(" + ") || "DEX Screener"} · retrieved ${utcTime(retrievedAt)}`;
   const lines: string[] = [label];
-  top.forEach((t, i) => {
+  finalTokens.forEach((t, i) => {
     if (i > 0) lines.push("");
     lines.push(...formatTokenBlock(t));
   });
@@ -228,7 +237,7 @@ async function lookupTokens(addresses: string[], symbols: string[], opts: LiveLo
 
   const text = lines.join("\n");
   const context = `LIVE DATA (token lookup, retrieved ${retrievedAt}, sources: ${sources.join(", ") || "DEX Screener"}):\n${text}\nUse these exact values. Do not invent missing numbers. Mention the live source and that this is market data, not financial advice.`;
-  return { kind: "token", context, text, token: top[0], tokens: top };
+  return { kind: "token", context, text, token: finalTokens[0], tokens: finalTokens };
 }
 
 async function lookupCoinTrends(opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
@@ -312,14 +321,25 @@ async function lookupMemeTrends(): Promise<LiveLookupResult | null> {
   }
 }
 
+function detectChain(text: string): string | undefined {
+  if (/\bsolana\b/i.test(text)) return "solana";
+  if (/\bethereum\b/i.test(text)) return "ethereum";
+  if (/\bbase\b/i.test(text)) return "base";
+  if (/\barbitrum\b/i.test(text)) return "arbitrum";
+  if (/\bpolygon\b/i.test(text)) return "polygon";
+  if (/\bbsc\b|\bbinance\s*smart\b/i.test(text)) return "bsc";
+  return undefined;
+}
+
 export async function lookupLive(message: string, opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
   if (!navigator.onLine) return null;
+  const mergedOpts: LiveLookupOptions = { ...opts, chainFilter: opts.chainFilter || detectChain(message) };
   // Skip live lookups for messages with no token/price/trend signal, so greetings
   // and general chat do not trigger coin price fetches.
   const hasSignal =
     /\$[a-zA-Z]/.test(message) ||
     extractAddresses(message).length > 0 ||
-    /\b(price|token|coin|ticker|contract|ca|meme|trend|trending|chart|liquidity|volume|market|dex|solana|pump|bonk|sol|trending)\b/i.test(message);
+    /\b(price|token|coin|ticker|contract|ca|meme|trend|trending|chart|liquidity|volume|market|dex|solana|pump|bonk|sol|trending|currency|convert|exchange|forex)\b/i.test(message);
   if (!hasSignal && !isFollowUp(message)) return null;
   const addresses = extractAddresses(message);
   const symbols = extractSymbols(message);
@@ -329,9 +349,58 @@ export async function lookupLive(message: string, opts: LiveLookupOptions): Prom
     if (s) symbols.push(s);
   }
 
-  if (addresses.length || symbols.length) return lookupTokens(addresses, symbols, opts);
+  if (addresses.length || symbols.length) return lookupTokens(addresses, symbols, mergedOpts);
   if (isMemeRequest(message)) return lookupMemeTrends();
-  if (isCoinTrendRequest(message)) return lookupCoinTrends(opts);
+  if (isCoinTrendRequest(message)) return lookupCoinTrends(mergedOpts);
   if (isTrendRequest(message)) return lookupTrends(opts.region);
   return null;
+}
+
+/** Search tokens by a free-text query (keyword, theme, or category), optionally on one chain. */
+export async function searchTokens(query: string, chain: string | undefined, opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
+  if (!navigator.onLine) return null;
+  const q = (query || "").trim();
+  if (!q) return null;
+  const addresses = extractAddresses(q);
+  const symbols = extractSymbols(q);
+  if (!addresses.length && !symbols.length) symbols.push(q);
+  const mergedOpts: LiveLookupOptions = { ...opts, chainFilter: chain || opts.chainFilter || detectChain(q) };
+  if (addresses.length || symbols.length) return lookupTokens(addresses, symbols, mergedOpts);
+  return null;
+}
+
+/** Convert an amount from one currency to another using a free, keyless API. */
+export async function convertCurrency(amount: number, from: string, to: string): Promise<LiveLookupResult | null> {
+  if (!navigator.onLine) return null;
+  const a = Number.isFinite(amount) ? amount : 1;
+  const f = (from || "USD").toUpperCase().trim();
+  const t = (to || "EUR").toUpperCase().trim();
+  if (f === t) {
+    const retrievedAt = new Date().toISOString();
+    const text = `Currency conversion · ${a} ${f} = ${a} ${t} (same currency) · retrieved ${utcTime(retrievedAt)}`;
+    const context = `LIVE DATA (currency conversion, retrieved ${retrievedAt}):\n${text}`;
+    return { kind: "currency", context, text };
+  }
+  try {
+    const res = await withTimeout(12000, async (s) => {
+      const r = await proxiedFetch(`https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(f)}&symbols=${encodeURIComponent(t)}&amount=${encodeURIComponent(String(a))}`, { signal: s });
+      if (!r.ok) throw new Error(`frankfurter ${r.status}`);
+      return r.json();
+    });
+    const converted = res?.rates?.[t];
+    if (typeof converted !== "number") return null;
+    const rate = converted / a;
+    const retrievedAt = new Date().toISOString();
+    const lines = [
+      `Currency conversion · Frankfurter · retrieved ${utcTime(retrievedAt)}`,
+      `${a} ${f} = ${converted.toFixed(4)} ${t}`,
+      `Rate: 1 ${f} = ${rate} ${t}`,
+      `Source: https://www.frankfurter.app/`,
+    ];
+    const text = lines.join("\n");
+    const context = `LIVE DATA (currency conversion, retrieved ${retrievedAt}, source: Frankfurter):\n${text}\nUse these exact values.`;
+    return { kind: "currency", context, text };
+  } catch {
+    return null;
+  }
 }

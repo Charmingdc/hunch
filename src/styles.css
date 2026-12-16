@@ -2499,3 +2499,22 @@ input[type="radio"] {
   background: var(--surface-low);
   cursor: pointer;
 }
+.msg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+  word-break: break-all;
+}
+:root[data-theme="dark"] .msg-link {
+  color: #60a5fa;
+}
+.msg-link-icon {
+  flex: 0 0 auto;
+}
+.msg-link-text {
+  text-decoration: inherit;
+}

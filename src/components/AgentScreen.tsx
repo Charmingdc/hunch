@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useHunch } from "../state/HunchContext";
 import { effectiveMode, hasAnyKey, usesOwnKeys } from "../lib/aiConfig";
-import { IconSend } from "./Icons";
+import { IconSend, IconExternal } from "./Icons";
 
 const SUGGESTIONS = [
   "Find unusual websites people are sharing this week",
@@ -22,8 +22,9 @@ function renderInline(text: string): React.ReactNode[] {
       nodes.push(<strong key={match.index}>{token.slice(2, -2)}</strong>);
     } else {
       nodes.push(
-        <a key={match.index} href={token} target="_blank" rel="noreferrer noopener">
-          {token}
+        <a key={match.index} href={token} target="_blank" rel="noreferrer noopener" className="msg-link">
+          <IconExternal size={12} className="msg-link-icon" />
+          <span className="msg-link-text">{token}</span>
         </a>
       );
     }

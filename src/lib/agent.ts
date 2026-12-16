@@ -1,6 +1,6 @@
 /* Conversational agent logic: natural-language direction -> reply + keyword changes. */
 import { callAi, callAiWithTools, parseJsonReply, type AiConfig, type Turn } from "./providers/ai";
-import { lookupLive } from "./liveLookup";
+import { lookupLive, searchTokens, convertCurrency } from "./liveLookup";
 import type { ChatMessage, Discovery } from "../types";
 
 export interface AgentReply {
@@ -27,7 +27,9 @@ Reply ONLY with valid JSON in this shape:
 {"reply": "string", "addKeywords": ["string"], "removeKeywords": ["string"]}
 
 Live data and tools:
-- You have tools to fetch live market and trend data. For ANY question about a token, coin, price, market value, liquidity, volume, or current trends, you MUST call the relevant tool first. Never answer such a question from memory or assumption.
+- You have tools to fetch live market, trend, and currency data. For ANY question about a token, coin, price, market value, liquidity, volume, current trends, meme, or currency conversion, you MUST call the relevant tool first. Never answer such a question from memory or assumption.
+- Use search_tokens for finding tokens by keyword, theme, or category, including 'top performing' or 'best' lists on a chain. Use lookup_token for a specific symbol or contract address.
+- If the user says 'look it up', 'find it', or 'check', infer the subject from the recent messages and call the relevant tool. Do not say you cannot look it up.
 - After a tool returns, use its exact values, name the source and retrieval time, and never invent extra numbers. For token market data, say it is market data and not financial advice.
 - If no tool result is available for a factual question, say you do not have it and offer to look it up. Never guess numbers, prices, or trends.
 - Do not paste URLs, contract addresses beyond what is needed, or chart links. The app renders charts and source links separately. Keep the reply readable.
@@ -54,6 +56,37 @@ const TOOLS = [
         type: "object",
         properties: { query: { type: "string", description: "Token symbol (e.g. BONK) or contract address." } },
         required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_tokens",
+      description: "REQUIRED for finding tokens by keyword, theme or category (e.g. cat memes, AI tokens, top performing on Solana): searches live DEX market data. Call this before answering any 'find/top/best tokens' question. Optional chain filter: solana, ethereum, base, arbitrum, polygon, bsc.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Keyword or theme to search, e.g. cat, dog, AI." },
+          chain: { type: "string", description: "Optional chain filter, e.g. solana." },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "convert_currency",
+      description: "REQUIRED for any currency conversion or exchange rate question: converts an amount between two currencies using live rates. Call this before answering.",
+      parameters: {
+        type: "object",
+        properties: {
+          amount: { type: "number", description: "Amount to convert." },
+          from: { type: "string", description: "Source currency code, e.g. USD." },
+          to: { type: "string", description: "Target currency code, e.g. EUR." },
+        },
+        required: ["amount", "from", "to"],
       },
     },
   },
@@ -128,6 +161,39 @@ async function executeTool(name: string, args: Record<string, unknown>, runtime:
       }
       return res.text;
     }
+    if (name === "search_tokens") {
+      const res = await searchTokens(String(args.query || ""), args.chain ? String(args.chain) : undefined, liveOpts);
+      if (!res) return "No token data found for that search.";
+      // Build chart from first token price changes.
+      const token = res.token;
+      if (token && token.priceUsd !== undefined) {
+        const c24 = token.priceChange24h ?? 0;
+        const c6 = token.priceChange6h ?? 0;
+        const c1 = token.priceChange1h ?? 0;
+        const series = [c24, c6, c1, 0];
+        const min = Math.min(...series);
+        const max = Math.max(...series);
+        const span = max - min;
+        if (span > 0) runtime.chartData = series.map((v) => (v - min) / span);
+      }
+      if (!runtime.chartData) {
+        const sym = token?.symbol?.toLowerCase();
+        const match = sym ? runtime.discoveries.find((d) => d.kind === "token" && d.token?.symbol?.toLowerCase() === sym) : undefined;
+        if (match?.tokenScore) {
+          runtime.chartData = [match.tokenScore.novelty, match.tokenScore.liquidity, match.tokenScore.volume, match.tokenScore.relevance, match.tokenScore.recency];
+        }
+      }
+      const sym = token?.symbol?.toLowerCase();
+      if (sym) {
+        const match = runtime.discoveries.find((d) => d.kind === "token" && d.token?.symbol?.toLowerCase() === sym);
+        if (match) runtime.references = [{ id: match.id, title: match.title }];
+      }
+      return res.text;
+    }
+    if (name === "convert_currency") {
+      const res = await convertCurrency(Number(args.amount ?? 1), String(args.from || "USD"), String(args.to || "EUR"));
+      return res ? res.text : "Could not convert that currency.";
+    }
     if (name === "lookup_trending_tokens") {
       const res = await lookupLive("trending tokens", liveOpts);
       return res ? res.text : "No trending token data found.";
@@ -177,7 +243,7 @@ export async function agentTurn(
   rt.chartData = undefined;
   rt.references = undefined;
 
-  const needsLive = /\b(token|coin|price|market|liquidity|volume|trend|trending|hot|pumping|movers|search|meme)\b/i.test(userMessage);
+  const needsLive = /\b(token|coin|price|market|liquidity|volume|trend|trending|hot|pumping|movers|search|meme|currency|convert|exchange|look)\b/i.test(userMessage);
 
   // Groq supports tool calling; use it for free mode and BYOK Groq.
   if (ai.provider === "groq") {
