@@ -23,6 +23,17 @@ export interface AiOptions {
   purpose?: "agent" | "summary";
 }
 
+export interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+export interface AiToolResult {
+  content: string;
+  toolCalls: ToolCall[];
+}
+
 export interface FreeAiStatus {
   ok: boolean;
   configured: boolean;
@@ -174,6 +185,133 @@ export async function callAi(cfg: AiConfig, messages: Turn[], opts: AiOptions = 
   if (cfg.free) return callFreeRoute(messages, opts);
   if (!cfg.apiKey.trim()) throw new Error("No API key is set for this AI provider. Add one in Settings → AI provider.");
   return cfg.provider === "groq" ? callGroq(cfg, messages, opts) : callGemini(cfg, messages, opts);
+}
+
+async function callGroqWithTools(cfg: AiConfig, messages: any[], tools: any[], opts: AiOptions): Promise<AiToolResult> {
+  const res = await fetchWithTimeout(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        temperature: opts.temperature ?? 0.4,
+        max_tokens: opts.maxTokens ?? 700,
+        tools,
+        tool_choice: "auto",
+      }),
+    },
+    opts.signal
+  );
+  if (!res.ok) throw readableError(res.status, await res.text(), "groq");
+  const data = await res.json();
+  const msg = data?.choices?.[0]?.message || {};
+  const content = typeof msg.content === "string" ? msg.content : "";
+  const toolCalls: ToolCall[] = Array.isArray(msg.tool_calls)
+    ? msg.tool_calls.map((tc: any) => ({
+        id: tc.id || `call_${Math.random().toString(36).slice(2)}`,
+        type: "function",
+        function: { name: tc.function?.name || "", arguments: tc.function?.arguments || "{}" },
+      }))
+    : [];
+  return { content, toolCalls };
+}
+
+async function callGeminiWithTools(cfg: AiConfig, messages: Turn[], tools: any[], opts: AiOptions): Promise<AiToolResult> {
+  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const contents = messages
+    .filter((m) => m.role !== "system")
+    .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+  const functionDeclarations = tools.map((t: any) => ({
+    name: t.function.name,
+    description: t.function.description,
+    parameters: t.function.parameters,
+  }));
+  const res = await fetchWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+      body: JSON.stringify({
+        ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
+        contents,
+        tools: [{ functionDeclarations }],
+        generationConfig: { temperature: opts.temperature ?? 0.4, maxOutputTokens: opts.maxTokens ?? 700 },
+      }),
+    },
+    opts.signal
+  );
+  if (!res.ok) throw readableError(res.status, await res.text(), "gemini");
+  const data = await res.json();
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts.map((p: any) => p.text || "").join("");
+  const toolCalls: ToolCall[] = parts
+    .filter((p: any) => p.functionCall)
+    .map((p: any, i: number) => ({
+      id: `gem_${i}`,
+      type: "function",
+      function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) },
+    }));
+  return { content: text, toolCalls };
+}
+
+async function callFreeRouteWithTools(messages: any[], tools: any[], opts: AiOptions): Promise<AiToolResult> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  opts.signal?.addEventListener("abort", () => ctrl.abort());
+  let res: Response;
+  try {
+    res = await fetch("/api/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages,
+        temperature: opts.temperature ?? 0.4,
+        max_tokens: opts.maxTokens ?? 700,
+        tools,
+        tool_choice: "auto",
+        purpose: opts.purpose || "agent",
+      }),
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if ((err as Error).name === "AbortError") throw new Error("The AI request timed out.");
+    throw new Error("Could not reach the Hunch free AI route. Check your connection.");
+  }
+  clearTimeout(timer);
+  syncFreeHeaders(res);
+  if (!res.ok) {
+    const body = await res.text();
+    let message = body.slice(0, 260);
+    try {
+      const parsed = JSON.parse(body);
+      message = parsed?.error?.message || parsed?.message || message;
+    } catch {
+      /* keep raw text */
+    }
+    throw new Error(message || `Free AI error ${res.status}.`);
+  }
+  const data = await res.json();
+  const msg = data?.choices?.[0]?.message || {};
+  const content = typeof msg.content === "string" ? msg.content : "";
+  const toolCalls: ToolCall[] = Array.isArray(msg.tool_calls)
+    ? msg.tool_calls.map((tc: any) => ({
+        id: tc.id || `call_${Math.random().toString(36).slice(2)}`,
+        type: "function",
+        function: { name: tc.function?.name || "", arguments: tc.function?.arguments || "{}" },
+      }))
+    : [];
+  return { content, toolCalls };
+}
+
+export async function callAiWithTools(cfg: AiConfig, messages: any[], tools: any[], opts: AiOptions = {}): Promise<AiToolResult> {
+  if (cfg.free) return callFreeRouteWithTools(messages, tools, opts);
+  if (!cfg.apiKey.trim()) throw new Error("No API key is set for this AI provider. Add one in Settings → AI provider.");
+  return cfg.provider === "groq"
+    ? callGroqWithTools(cfg, messages, tools, opts)
+    : callGeminiWithTools(cfg, messages, tools, opts);
 }
 
 /** Reads the status and remaining daily free limits from the server route. */

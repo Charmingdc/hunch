@@ -163,12 +163,15 @@ async function handleChat(request, env) {
     if (!m || typeof m !== "object" || typeof m.content !== "string") {
       return errorResponse("Each message needs a role and text content.", 400, "bad_messages");
     }
-    if (m.role !== "system" && m.role !== "user" && m.role !== "assistant") {
-      return errorResponse("Message role must be system, user or assistant.", 400, "bad_messages");
+    if (m.role !== "system" && m.role !== "user" && m.role !== "assistant" && m.role !== "tool") {
+      return errorResponse("Message role must be system, user, assistant or tool.", 400, "bad_messages");
     }
     totalChars += m.content.length;
     if (totalChars > 24_000) return errorResponse("Conversation is too long for one request.", 400, "too_long");
-    messages.push({ role: m.role, content: m.content.slice(0, 12_000) });
+    const msg = { role: m.role, content: m.content.slice(0, 12_000) };
+    if (m.role === "tool" && typeof m.tool_call_id === "string") msg.tool_call_id = m.tool_call_id;
+    if (m.role === "assistant" && Array.isArray(m.tool_calls)) msg.tool_calls = m.tool_calls;
+    messages.push(msg);
   }
 
   const purpose = body.purpose === "summary" ? "summary" : "agent";
@@ -194,6 +197,8 @@ async function handleChat(request, env) {
   const temperature = typeof body.temperature === "number" && Number.isFinite(body.temperature) ? Math.min(1, Math.max(0, body.temperature)) : 0.4;
   const maxTokens = typeof body.max_tokens === "number" && Number.isFinite(body.max_tokens) ? Math.min(2000, Math.max(64, Math.round(body.max_tokens))) : 700;
   const jsonMode = body.response_format && body.response_format.type === "json_object";
+  const tools = Array.isArray(body.tools) ? body.tools : null;
+  const toolChoice = typeof body.tool_choice === "string" ? body.tool_choice : null;
   const model = (typeof env?.GROQ_MODEL === "string" && env.GROQ_MODEL.trim()) || DEFAULT_MODEL;
 
   const refund = async () => {
@@ -212,6 +217,7 @@ async function handleChat(request, env) {
         temperature,
         max_tokens: maxTokens,
         ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+        ...(tools ? { tools, tool_choice: toolChoice || "auto" } : {}),
       }),
     });
     if (!res.ok) {

@@ -45,7 +45,7 @@ const STEPS = [
 
 const REASONS = [
   { title: "Beyond conventional trending lists", text: "Spot cultural shifts in small forums, repositories, and creative channels before algorithmic feeds amplify them." },
-  { title: "Context instead of isolated metrics", text: "See the original discussions, creators, and story behind a signal—never just raw numbers without meaning." },
+  { title: "Context instead of isolated metrics", text: "See the original discussions, creators, and story behind a signal. Never just raw numbers without meaning." },
   { title: "Culture and token discovery together", text: "Understand the memes and communities around emerging tokens, presented calmly with transparent observations." },
   { title: "Shaped around your interests", text: "Name your companion, refine your topics in plain language, and bring your own AI model whenever you want." },
 ];
@@ -207,7 +207,7 @@ export function LandingPage() {
                 <div className="lp-stage-grid" role="tabpanel" id="lp-panel-feed" aria-labelledby="lp-tab-feed">
                   <div className="lp-stage-copy">
                     <h3>An editorial feed you can read in two minutes.</h3>
-                    <p>Swipe left on mobile—or open the feed sidebar on desktop—to scan curated findings tagged by momentum: Emerging, Accelerating, or Established.</p>
+                    <p>Swipe left on mobile, or open the feed sidebar on desktop, to scan curated findings tagged by momentum: Emerging, Accelerating, or Established.</p>
                     <a className="lp-text-link" href="/app">Preview Discovery Feed <Arrow size={15} /></a>
                   </div>
                   <div className="lp-feed-grid">
@@ -235,7 +235,7 @@ export function LandingPage() {
                 <div className="lp-stage-grid" role="tabpanel" id="lp-panel-detail" aria-labelledby="lp-tab-detail">
                   <div className="lp-stage-copy">
                     <h3>Context, sources, and token observations together.</h3>
-                    <p>Every finding explains why Hunch noticed it, links original discussions, and—when a cultural meme spawns a token—shows objective on-chain context with clear risk notes.</p>
+                    <p>Every finding explains why Hunch noticed it, links original discussions, and, when a cultural meme spawns a token, shows objective on-chain context with clear risk notes.</p>
                     <a className="lp-text-link" href="/app">Preview Discovery Detail <Arrow size={15} /></a>
                   </div>
                   <div className="lp-panel lp-detail">
@@ -296,7 +296,7 @@ export function LandingPage() {
             <div className="lp-why-copy">
               <span className="lp-kicker">Why Hunch</span>
               <h2>Not another trending page or token screener.</h2>
-              <p>Hunch connects internet culture with emerging narratives, helping you understand what is gaining attention and why—long before it hits a leaderboard.</p>
+              <p>Hunch connects internet culture with emerging narratives, helping you understand what is gaining attention and why, long before it hits a leaderboard.</p>
             </div>
             <div className="lp-why-grid2">
               {REASONS.map((r) => (
@@ -343,7 +343,7 @@ export function LandingPage() {
             <div className="lp-footer-col">
               <span>Social</span>
               <a href="https://github.com/Charmingdc/hunch" target="_blank" rel="noreferrer noopener">GitHub</a>
-              <a href="https://x.com" target="_blank" rel="noreferrer noopener">X (Twitter)</a>
+              <a href="https://x.com/0xhaizen" target="_blank" rel="noreferrer noopener">X (Twitter)</a>
               <a href="https://farcaster.xyz" target="_blank" rel="noreferrer noopener">Farcaster</a>
             </div>
           </div>

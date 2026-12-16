@@ -319,8 +319,8 @@ export function HunchProvider({ children }: { children: ReactNode }) {
       await pushMessage({ id: uid(), role: "user", content: clean, at: new Date().toISOString() });
       setThinking(true);
 
-      const finish = async (content: string, error = false) => {
-        await pushMessage({ id: uid(), role: "assistant", content, at: new Date().toISOString(), ...(error ? { error: true } : {}) });
+      const finish = async (content: string, error = false, extras: { chart?: number[]; references?: { id: string; title: string }[] } = {}) => {
+        await pushMessage({ id: uid(), role: "assistant", content, at: new Date().toISOString(), ...(error ? { error: true } : {}), ...(extras.chart ? { chart: extras.chart } : {}), ...(extras.references ? { references: extras.references } : {}) });
         setThinking(false);
       };
 
@@ -354,8 +354,18 @@ export function HunchProvider({ children }: { children: ReactNode }) {
 
       const fullContext = [context, live?.context].filter(Boolean).join("\n\n") || undefined;
 
+      // Build a small chart + references when the reply touches a known token discovery.
+      const symMatch = clean.match(/\$([a-zA-Z][a-zA-Z0-9_]{1,14})\b/);
+      const tokenDiscovery = symMatch
+        ? discoveriesRef.current.find((d) => d.kind === "token" && d.token?.symbol?.toLowerCase() === symMatch[1].toLowerCase())
+        : undefined;
+      const chartData = tokenDiscovery?.tokenScore
+        ? [tokenDiscovery.tokenScore.novelty, tokenDiscovery.tokenScore.liquidity, tokenDiscovery.tokenScore.volume, tokenDiscovery.tokenScore.relevance, tokenDiscovery.tokenScore.recency]
+        : undefined;
+      const references = tokenDiscovery ? [{ id: tokenDiscovery.id, title: tokenDiscovery.title }] : undefined;
+
       try {
-        const reply = await agentTurn(ai, p.agentName, p.keywords, messages, clean, fullContext);
+        const reply = await agentTurn(ai, p.agentName, p.keywords, messages, clean, fullContext, { region: p.region, pumpdataKey: k.pumpdata, history: messages, discoveries: discoveriesRef.current });
         const merged = applyKeywordChanges(p.keywords, reply.addKeywords, reply.removeKeywords);
         if (merged.added.length || merged.removed.length) updatePrefs({ keywords: merged.keywords });
         if (mode.ai === "free") {
@@ -372,7 +382,7 @@ export function HunchProvider({ children }: { children: ReactNode }) {
               : prev
           );
         }
-        await finish(live ? `${reply.reply}\n\n${live.text}` : reply.reply);
+        await finish(live ? `${reply.reply}\n\n${live.text}` : reply.reply, false, { chart: chartData, references });
         if (merged.added.length && navigator.onLine) void refresh();
       } catch (err) {
         const added = captureKeywords();

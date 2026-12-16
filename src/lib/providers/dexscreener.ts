@@ -10,6 +10,7 @@ interface Pair {
   pairAddress?: string;
   baseToken?: { address?: string; name?: string; symbol?: string };
   priceUsd?: string;
+  priceChange?: { h1?: number; h6?: number; h24?: number };
   liquidity?: { usd?: number };
   volume?: { h24?: number; h6?: number; h1?: number };
   marketCap?: number;
@@ -28,6 +29,9 @@ export function pairToToken(p: Pair): TokenInfo | null {
     name: base.name || base.symbol,
     symbol: base.symbol,
     priceUsd: p.priceUsd ? Number(p.priceUsd) : undefined,
+    priceChange1h: p.priceChange?.h1,
+    priceChange6h: p.priceChange?.h6,
+    priceChange24h: p.priceChange?.h24,
     liquidityUsd: p.liquidity?.usd,
     volume24h: p.volume?.h24,
     marketCap: p.marketCap ?? p.fdv,

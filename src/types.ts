@@ -30,6 +30,8 @@ export interface ChatMessage {
   at: string;
   pending?: boolean;
   error?: boolean;
+  chart?: number[];
+  references?: { id: string; title: string }[];
 }
 
 export interface Evidence {
@@ -62,6 +64,9 @@ export interface TokenInfo {
   name: string;
   symbol: string;
   priceUsd?: number;
+  priceChange1h?: number;
+  priceChange6h?: number;
+  priceChange24h?: number;
   liquidityUsd?: number;
   volume24h?: number;
   marketCap?: number;

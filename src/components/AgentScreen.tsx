@@ -10,13 +10,56 @@ const SUGGESTIONS = [
   "What are people saying about AI agent tools?",
 ];
 
+function renderInline(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const regex = /(\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    const token = match[0];
+    if (token.startsWith("**")) {
+      nodes.push(<strong key={match.index}>{token.slice(2, -2)}</strong>);
+    } else {
+      nodes.push(
+        <a key={match.index} href={token} target="_blank" rel="noreferrer noopener">
+          {token}
+        </a>
+      );
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+function MiniChart({ values }: { values: number[] }) {
+  const w = 220;
+  const h = 64;
+  const pad = 6;
+  const pts = values.map((v, i) => {
+    const x = pad + (i / Math.max(1, values.length - 1)) * (w - pad * 2);
+    const y = h - pad - v * (h - pad * 2);
+    return `${x},${y}`;
+  });
+  return (
+    <svg className="msg-chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label="Token metric chart">
+      <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      {values.map((v, i) => {
+        const x = pad + (i / Math.max(1, values.length - 1)) * (w - pad * 2);
+        const y = h - pad - v * (h - pad * 2);
+        return <circle key={i} cx={x} cy={y} r="2.5" fill="currentColor" />;
+      })}
+    </svg>
+  );
+}
+
 export function AgentScreen() {
-  const { prefs, keys, updatePrefs, messages, thinking, sendMessage, discoveries, setScreen, freeAi, prefs: p } = useHunch();
+  const { prefs, keys, updatePrefs, messages, thinking, sendMessage, discoveries, setScreen, openDetail, freeAi, prefs: p } = useHunch();
   const mode = effectiveMode(prefs, keys);
   const ownKeys = usesOwnKeys(prefs, keys);
   const anyKeySaved = hasAnyKey(keys);
 
-  /** Subtle mode switch: own keys <-> free mode. Saved keys are kept either way. */
   const toggleMode = () => {
     if (ownKeys) updatePrefs({ byok: false });
     else if (anyKeySaved) updatePrefs({ byok: true });
@@ -140,8 +183,23 @@ export function AgentScreen() {
                 {m.role === "assistant" && <img src="/icon.svg" alt="" className="msg-avatar" width={24} height={24} />}
                 <div className="msg-body">
                   {m.content.split("\n").map((line, i) => (
-                    <p key={i}>{line || "\u00A0"}</p>
+                    <p key={i}>{line ? renderInline(line) : "\u00A0"}</p>
                   ))}
+                  {m.chart && m.chart.length > 0 && (
+                    <div className="msg-chart-wrap">
+                      <MiniChart values={m.chart} />
+                      <span className="msg-chart-caption">Novelty · Liquidity · Volume · Relevance · Recency</span>
+                    </div>
+                  )}
+                  {m.references && m.references.length > 0 && (
+                    <div className="msg-refs">
+                      {m.references.map((r) => (
+                        <button key={r.id} className="msg-ref" onClick={() => openDetail(r.id)}>
+                          {r.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

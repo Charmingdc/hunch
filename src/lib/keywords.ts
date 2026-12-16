@@ -6,7 +6,9 @@ const STOP = new Set(
   can could should would will just very really more most some any all every no not only also too as like want wanna need show find tell give
   what whats which who when where why how much many please help looking look for something anything things stuff new latest trending today now right
   guys bro dude man yeah ok okay hey hi hello thanks thank im ive id ill you're it's dont doesnt cant wont
-  people week month year time stuff lmk any many get got make making talk talking saying share shared appeared appearing`.split(/\s+/)
+  people week month year time stuff lmk any many get got make making talk talking saying share shared appeared appearing
+  network connection offline internet dont didnt cant wont isnt arent wasnt couldnt wouldnt shouldnt
+  there their theyre heres theres whats hows whys whos`.split(/\s+/)
 );
 
 export function normalizeKeyword(raw: string): string {
@@ -42,7 +44,12 @@ export function applyKeywordChanges(existing: string[], add: string[], remove: s
   const added: string[] = [];
   for (const raw of add) {
     const k = normalizeKeyword(raw);
-    if (k.length > 1 && !existing.includes(k) && !added.includes(k)) added.push(k);
+    if (k.length < 3) continue;
+    const words = k.split(/\s+/).filter(Boolean);
+    if (words.some((w) => STOP.has(w))) continue;
+    if (words.every((w) => w.length < 3)) continue;
+    if (existing.includes(k) || added.includes(k)) continue;
+    added.push(k);
   }
   return { keywords: [...kept, ...added].slice(0, 24), added, removed: [...removed] };
 }

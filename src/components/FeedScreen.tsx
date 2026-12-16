@@ -7,6 +7,8 @@ import type { ProviderStatus } from "../types";
 
 type Tab = "all" | "trend" | "token" | "saved";
 
+const LOW_THRESHOLD = 0.35;
+
 function StatusList({ statuses }: { statuses: ProviderStatus[] }) {
   if (!statuses.length) return null;
   return (
@@ -34,8 +36,18 @@ export function FeedScreen() {
   const { prefs, discoveries, statuses, loading, fetchedAt, demo, refresh, loadDemo, removeDemo, toggleSave, dismissDiscovery, openDetail, online, setScreen, aiReady } = useHunch();
   const [tab, setTab] = useState<Tab>("all");
   const [showSources, setShowSources] = useState(false);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string>("all");
+  const [source, setSource] = useState<string>("all");
+  const [minScore, setMinScore] = useState<number>(0);
+  const [sort, setSort] = useState<"importance" | "newest" | "oldest">("importance");
+  const [showLow, setShowLow] = useState(false);
 
   const visible = useMemo(() => discoveries.filter((d) => !prefs.dismissedDiscoveries.includes(d.id)), [discoveries, prefs.dismissedDiscoveries]);
+
+  const categories = useMemo(() => Array.from(new Set(visible.map((d) => d.category))), [visible]);
+  const sources = useMemo(() => Array.from(new Set(visible.map((d) => d.source.name))), [visible]);
+
   const counts = useMemo(
     () => ({
       all: visible.length,
@@ -46,16 +58,29 @@ export function FeedScreen() {
     [visible, prefs.savedDiscoveries]
   );
 
+  const lowCount = useMemo(() => visible.filter((d) => d.score < LOW_THRESHOLD).length, [visible]);
+
   const list = useMemo(() => {
     let items = visible;
     if (tab === "trend") items = items.filter((d) => d.kind === "trend");
     if (tab === "token") items = items.filter((d) => d.kind === "token");
     if (tab === "saved") items = items.filter((d) => prefs.savedDiscoveries.includes(d.id));
-    return [...items].sort((a, b) => {
+    if (category !== "all") items = items.filter((d) => d.category === category);
+    if (source !== "all") items = items.filter((d) => d.source.name === source);
+    if (minScore > 0) items = items.filter((d) => d.score >= minScore);
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      items = items.filter((d) => `${d.title} ${d.summary} ${d.keywords.join(" ")}`.toLowerCase().includes(q));
+    }
+    if (!showLow && tab !== "saved") items = items.filter((d) => d.score >= LOW_THRESHOLD);
+    const sorted = [...items].sort((a, b) => {
       if (tab === "saved") return (b.savedAt || "").localeCompare(a.savedAt || "");
+      if (sort === "newest") return (b.discoveredAt || "").localeCompare(a.discoveredAt || "");
+      if (sort === "oldest") return (a.discoveredAt || "").localeCompare(b.discoveredAt || "");
       return b.score - a.score;
     });
-  }, [visible, tab, prefs.savedDiscoveries]);
+    return sorted;
+  }, [visible, tab, category, source, minScore, query, showLow, sort, prefs.savedDiscoveries]);
 
   const errors = statuses.filter((s) => s.state === "error").length;
   const okCount = statuses.filter((s) => s.state === "ok").length;
@@ -99,6 +124,47 @@ export function FeedScreen() {
           </button>
         ))}
       </div>
+
+      <div className="feed-filters">
+        <input
+          className="feed-filter-input"
+          type="search"
+          placeholder="Search discoveries..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search discoveries"
+        />
+        <select className="feed-filter-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter by category">
+          <option value="all">All categories</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select className="feed-filter-select" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Filter by source">
+          <option value="all">All sources</option>
+          {sources.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select className="feed-filter-select" value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} aria-label="Minimum importance">
+          <option value={0}>Any importance</option>
+          <option value={0.55}>Medium+</option>
+          <option value={0.75}>High only</option>
+        </select>
+        <select className="feed-filter-select" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="Sort order">
+          <option value="importance">By importance</option>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+
+      {lowCount > 0 && tab !== "saved" && (
+        <div className="feed-low-toggle">
+          <button className="link-btn" onClick={() => setShowLow((v) => !v)}>
+            {showLow ? "Hide" : "Show"} low-importance findings ({lowCount})
+          </button>
+        </div>
+      )}
 
       {(statuses.length > 0 || loading) && (
         <div className="sources">
