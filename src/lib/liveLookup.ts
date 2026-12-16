@@ -2,6 +2,7 @@
  * fetch real data from provider adapters and return a sourced block for the reply.
  * No provider result is invented. If providers fail, this returns null. */
 import type { ChatMessage, TokenInfo } from "../types";
+import { proxiedFetch } from "./proxy";
 import { searchPairs, tokenByAddress } from "./providers/dexscreener";
 import { fetchTrending } from "./providers/pumpdata";
 import { fetchTrends } from "./providers/trends";
@@ -29,7 +30,7 @@ const STOP = new Set(
 );
 
 const EVM_RE = /\b0x[a-fA-F0-9]{40}\b/;
-const SOL_RE = /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/;
+
 
 function utcTime(iso: string): string {
   return `${iso.slice(11, 16)} UTC`;
@@ -45,11 +46,42 @@ async function withTimeout<T>(ms: number, fn: (signal: AbortSignal) => Promise<T
   }
 }
 
-function extractAddress(text: string): string | null {
-  const evm = text.match(EVM_RE);
-  if (evm) return evm[0];
-  const sol = text.match(SOL_RE);
-  return sol ? sol[0] : null;
+function extractAddresses(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(new RegExp(EVM_RE.source, "g"))) out.push(m[0]);
+  // Solana addresses: collect 32-44 char base58 tokens not already captured.
+  for (const m of text.matchAll(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g)) {
+    if (!out.includes(m[0])) out.push(m[0]);
+  }
+  return Array.from(new Set(out));
+}
+
+function extractSymbols(text: string): string[] {
+  const out: string[] = [];
+  // Dollar tickers.
+  for (const m of text.matchAll(/\$([a-zA-Z][a-zA-Z0-9_]{1,14})\b/g)) out.push(m[1]);
+  // Bare symbol if the whole query is a token-like string.
+  const trimmed = text.trim();
+  if (/^[A-Za-z0-9_]{2,20}$/.test(trimmed) && !STOP.has(trimmed.toLowerCase()) && !out.includes(trimmed)) out.push(trimmed);
+  // "price of X", "X price", "token X".
+  const patterns = [
+    /\b(?:coin|token|ticker)\s+(?:called\s+|named\s+)?\$?([a-zA-Z0-9_]{2,20})\b/gi,
+    /\b(?:price|market\s*cap|liquidity|volume|chart|contract(?:\s+address)?|ca)\s+(?:of|for)\s+\$?([a-zA-Z0-9_]{2,20})\b/gi,
+    /\blook\s*up\s+(?:the\s+)?(?:coin|token)?\s*\$?([a-zA-Z0-9_]{2,20})\b/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of text.matchAll(re)) {
+      if (m[1] && !STOP.has(m[1].toLowerCase()) && !out.includes(m[1])) out.push(m[1]);
+    }
+  }
+  // Capitalized words in "X and Y price" style: words before "price".
+  const andMatch = text.match(/\b([A-Za-z0-9_]{2,20})\s+(?:and|,|&)\s+([A-Za-z0-9_]{2,20})\b/i);
+  if (andMatch) {
+    for (const w of [andMatch[1], andMatch[2]]) {
+      if (!STOP.has(w.toLowerCase()) && !out.includes(w)) out.push(w);
+    }
+  }
+  return out;
 }
 
 function extractSymbol(text: string): string | null {
@@ -94,6 +126,10 @@ function isTrendRequest(text: string): boolean {
   return /\b(trending|what'?s\s+(?:hot|happening|going\s+on|new)|what\s+is\s+(?:hot|happening|trending)|rising\s+searches|google\s+trends|live\s+trends)\b/i.test(text);
 }
 
+function isMemeRequest(text: string): boolean {
+  return /\b(meme|memes|meme\s+trend|meme\s+format|reddit|x\.com|twitter|viral\s+meme)\b/i.test(text);
+}
+
 function isCoinTrendRequest(text: string): boolean {
   return /\b(coin|coins|token|tokens|memecoin|memecoins|crypto)s?\b/i.test(text) && /\b(trending|hot|top|pumping|new|launches|movers)\b/i.test(text);
 }
@@ -117,13 +153,13 @@ function formatTokenBlock(t: TokenInfo): string[] {
   return lines;
 }
 
-async function lookupToken(address: string | null, symbol: string | null, opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
+async function lookupTokens(addresses: string[], symbols: string[], opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
   const retrievedAt = new Date().toISOString();
   const sources: string[] = [];
   const tokens: TokenInfo[] = [];
 
   const jobs: Promise<void>[] = [];
-  if (address) {
+  for (const address of addresses) {
     jobs.push(
       withTimeout(12000, (s) => tokenByAddress(address, s))
         .then((t) => {
@@ -134,14 +170,15 @@ async function lookupToken(address: string | null, symbol: string | null, opts: 
         })
         .catch(() => {})
     );
-  } else if (symbol) {
+  }
+  for (const symbol of symbols) {
     jobs.push(
       withTimeout(12000, (s) => searchPairs(symbol, s))
         .then((list) => {
           if (!list.length) return;
           const lower = symbol.toLowerCase();
           const exact = list.filter((t) => t.symbol.toLowerCase() === lower);
-          tokens.push(...(exact.length ? exact : list).slice(0, 3));
+          tokens.push(...(exact.length ? exact : list).slice(0, 2));
           if (!sources.includes("DEX Screener")) sources.push("DEX Screener");
         })
         .catch(() => {})
@@ -177,7 +214,7 @@ async function lookupToken(address: string | null, symbol: string | null, opts: 
     if (seen.has(key)) continue;
     seen.add(key);
     top.push(t);
-    if (top.length >= 3) break;
+    if (top.length >= 6) break;
   }
 
   const label = `Live token data · ${sources.join(" + ") || "DEX Screener"} · retrieved ${utcTime(retrievedAt)}`;
@@ -237,14 +274,56 @@ async function lookupTrends(region: string): Promise<LiveLookupResult | null> {
   }
 }
 
+async function lookupMemeTrends(): Promise<LiveLookupResult | null> {
+  try {
+    const subs = ["memes", "dankmemes"];
+    const all: { title: string; ups: number; sub: string }[] = [];
+    for (const sub of subs) {
+      try {
+        const res = await withTimeout(12000, async (s) => {
+          const r = await proxiedFetch(`https://www.reddit.com/r/${sub}/hot.json?limit=8`, { signal: s });
+          if (!r.ok) throw new Error(`reddit ${r.status}`);
+          return r.json();
+        });
+        const posts = Array.isArray(res?.data?.children) ? res.data.children : [];
+        for (const p of posts) {
+          const d = p?.data;
+          if (!d || d.stickied) continue;
+          all.push({ title: String(d.title || "").slice(0, 120), ups: Number(d.ups || 0), sub });
+        }
+      } catch {
+        /* skip sub */
+      }
+    }
+    if (!all.length) return null;
+    const sorted = all.sort((a, b) => b.ups - a.ups).slice(0, 8);
+    const retrievedAt = new Date().toISOString();
+    const lines: string[] = [`Live meme trends · Reddit (r/memes, r/dankmemes) · retrieved ${utcTime(retrievedAt)}`];
+    sorted.forEach((p, i) => {
+      lines.push(`${i + 1}. ${p.title} (r/${p.sub}, ${p.ups} upvotes)`);
+    });
+    lines.push("");
+    lines.push("Live community data only. Not financial advice.");
+    const text = lines.join("\n");
+    const context = `LIVE DATA (meme trends, retrieved ${retrievedAt}, source: Reddit):\n${text}\nUse these exact items and do not invent others.`;
+    return { kind: "trends", context, text };
+  } catch {
+    return null;
+  }
+}
+
 export async function lookupLive(message: string, opts: LiveLookupOptions): Promise<LiveLookupResult | null> {
   if (!navigator.onLine) return null;
-  const address = extractAddress(message);
-  const directSymbol = extractSymbol(message);
-  let symbol = directSymbol;
-  if (!symbol && !address && isFollowUp(message)) symbol = findSymbolInHistory(opts.history);
+  const addresses = extractAddresses(message);
+  const symbols = extractSymbols(message);
+  // Follow-up: reuse a symbol from history if nothing found.
+  if (!addresses.length && !symbols.length && isFollowUp(message)) {
+    const s = findSymbolInHistory(opts.history);
+    if (s) symbols.push(s);
+  }
 
-  if (symbol || address) return lookupToken(address, symbol, opts);
+  if (addresses.length || symbols.length) return lookupTokens(addresses, symbols, opts);
+  if (isMemeRequest(message)) return lookupMemeTrends();
   if (isCoinTrendRequest(message)) return lookupCoinTrends(opts);
   if (isTrendRequest(message)) return lookupTrends(opts.region);
   return null;

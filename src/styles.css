@@ -833,9 +833,9 @@ button.chip:hover {
 }
 
 .msg-body p {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   overflow-wrap: anywhere;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .msg-body p:last-child {

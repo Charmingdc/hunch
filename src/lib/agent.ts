@@ -19,7 +19,7 @@ Voice: calm, personal, concise, plain English. Never hype. Never give financial 
 Current discovery keywords: ${keywords.length ? keywords.join(", ") : "(none yet)"}.
 
 Your job in each reply:
-1. Answer the user naturally, in at most 4 short sentences. Use blank lines between distinct points so the message breathes.
+1. Answer the user naturally, in at most 4 short sentences. Keep it compact; do not add blank lines between sentences.
 2. Turn their interests into 0-2 short search keywords (lowercase, 1-3 words each, no hashtags). Only add keywords the user clearly wants to follow. Never add filler words, negations, or words mentioned only in passing. Remove keywords only when the user says they are no longer interested.
 3. If useful, suggest one short follow-up question.
 
@@ -76,6 +76,14 @@ const TOOLS = [
   {
     type: "function",
     function: {
+      name: "lookup_meme_trends",
+      description: "REQUIRED for any question about memes, meme formats, or what is spreading on Reddit or X: fetches live hot posts from Reddit meme communities. Call this before answering.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "list_discoveries",
       description: "List the discoveries currently loaded in Hunch, with scores.",
       parameters: { type: "object", properties: {} },
@@ -92,18 +100,25 @@ async function executeTool(name: string, args: Record<string, unknown>, runtime:
       // Build an inline price-trend series from the live token's price changes.
       const token = res.token;
       if (token && token.priceUsd !== undefined) {
-        const p = token.priceUsd;
         const c24 = token.priceChange24h ?? 0;
         const c6 = token.priceChange6h ?? 0;
         const c1 = token.priceChange1h ?? 0;
-        const p24 = p / (1 + c24 / 100);
-        const p6 = p / (1 + c6 / 100);
-        const p1 = p / (1 + c1 / 100);
-        const series = [p24, p6, p1, p];
+        // Plot percentage changes so the line shows movement even for stablecoins.
+        const series = [c24, c6, c1, 0];
         const min = Math.min(...series);
         const max = Math.max(...series);
-        const span = max - min || 1;
-        runtime.chartData = series.map((v) => (v - min) / span);
+        const span = max - min;
+        if (span > 0) {
+          runtime.chartData = series.map((v) => (v - min) / span);
+        }
+      }
+      // Fall back to discovery token scores if price series is flat or missing.
+      if (!runtime.chartData) {
+        const sym = token?.symbol?.toLowerCase();
+        const match = sym ? runtime.discoveries.find((d) => d.kind === "token" && d.token?.symbol?.toLowerCase() === sym) : undefined;
+        if (match?.tokenScore) {
+          runtime.chartData = [match.tokenScore.novelty, match.tokenScore.liquidity, match.tokenScore.volume, match.tokenScore.relevance, match.tokenScore.recency];
+        }
       }
       // Attach a reference to a matching loaded discovery, if any.
       const sym = token?.symbol?.toLowerCase();
@@ -120,6 +135,10 @@ async function executeTool(name: string, args: Record<string, unknown>, runtime:
     if (name === "lookup_search_trends") {
       const res = await lookupLive("trending searches", liveOpts);
       return res ? res.text : "No search trend data found.";
+    }
+    if (name === "lookup_meme_trends") {
+      const res = await lookupLive("meme trends", liveOpts);
+      return res ? res.text : "No meme trend data found.";
     }
     if (name === "list_discoveries") {
       const items = runtime.discoveries.slice(0, 10).map((d) => `- ${d.title} (${d.kind}, score ${d.score.toFixed(2)})`).join("\n");
@@ -158,7 +177,7 @@ export async function agentTurn(
   rt.chartData = undefined;
   rt.references = undefined;
 
-  const needsLive = /\b(token|coin|price|market|liquidity|volume|trend|trending|hot|pumping|movers|search)\b/i.test(userMessage);
+  const needsLive = /\b(token|coin|price|market|liquidity|volume|trend|trending|hot|pumping|movers|search|meme)\b/i.test(userMessage);
 
   // Groq supports tool calling; use it for free mode and BYOK Groq.
   if (ai.provider === "groq") {

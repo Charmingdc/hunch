@@ -34,31 +34,47 @@ function renderInline(text: string): React.ReactNode[] {
 }
 
 function MiniChart({ values }: { values: number[] }) {
-  const w = 240;
-  const h = 72;
-  const pad = 8;
-  const innerW = w - pad * 2;
-  const innerH = h - pad * 2;
+  const w = 260;
+  const h = 96;
+  const padL = 30;
+  const padR = 8;
+  const padT = 8;
+  const padB = 20;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
   const pts = values.map((v, i) => {
-    const x = pad + (i / Math.max(1, values.length - 1)) * innerW;
-    const y = h - pad - v * innerH;
+    const x = padL + (i / Math.max(1, values.length - 1)) * innerW;
+    const y = padT + (1 - v) * innerH;
     return `${x},${y}`;
   });
-  const area = `${pad},${h - pad} ${pts.join(" ")} ${w - pad},${h - pad}`;
+  const area = `${padL},${padT + innerH} ${pts.join(" ")} ${padL + innerW},${padT + innerH}`;
+  const labels = values.length === 4 ? ["24h", "6h", "1h", "now"] : values.map((_, i) => String(i + 1));
   return (
-    <svg className="msg-chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label="Token price trend">
+    <svg className="msg-chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label="Token price change chart">
       <defs>
         <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.2" />
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
+      {/* grid */}
+      {[0, 0.5, 1].map((g) => (
+        <line key={g} x1={padL} x2={w - padR} y1={padT + (1 - g) * innerH} y2={padT + (1 - g) * innerH} stroke="var(--line)" strokeWidth="1" />
+      ))}
+      {/* y labels */}
+      <text x={padL - 4} y={padT + 4} fontSize="9" textAnchor="end" fill="var(--on-variant)">high</text>
+      <text x={padL - 4} y={padT + innerH + 3} fontSize="9" textAnchor="end" fill="var(--on-variant)">low</text>
       <polygon points={area} fill="url(#chartFill)" />
       <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       {values.map((v, i) => {
-        const x = pad + (i / Math.max(1, values.length - 1)) * innerW;
-        const y = h - pad - v * innerH;
-        return <circle key={i} cx={x} cy={y} r="3" fill="var(--surface)" stroke="currentColor" strokeWidth="1.5" />;
+        const x = padL + (i / Math.max(1, values.length - 1)) * innerW;
+        const y = padT + (1 - v) * innerH;
+        return (
+          <g key={i}>
+            <circle cx={x} cy={y} r="3" fill="var(--surface)" stroke="currentColor" strokeWidth="1.5" />
+            <text x={x} y={h - 4} fontSize="9" textAnchor="middle" fill="var(--on-variant)">{labels[i]}</text>
+          </g>
+        );
       })}
     </svg>
   );
@@ -198,7 +214,7 @@ export function AgentScreen() {
                   {m.chart && m.chart.length > 0 && (
                     <div className="msg-chart-wrap">
                       <MiniChart values={m.chart} />
-                      <span className="msg-chart-caption">{m.chart.length === 4 ? "Price trend · 24h → 6h → 1h → now" : "Novelty · Liquidity · Volume · Relevance · Recency"}</span>
+                      <span className="msg-chart-caption">{m.chart.length === 4 ? "Price change % · 24h → 6h → 1h → now" : "Novelty · Liquidity · Volume · Relevance · Recency"}</span>
                     </div>
                   )}
                   {m.references && m.references.length > 0 && (
